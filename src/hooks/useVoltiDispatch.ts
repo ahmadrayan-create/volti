@@ -7,6 +7,9 @@ import type {
 } from '../../lib/agents/orchestratorRunner';
 import type { AgentName, AgentStepStatus } from '../../lib/agents/types';
 import type { AgentExecutionLog, RiderRequest } from '../../lib/types';
+import ebikeCriticalImg from '../assets/images/sample_ebike_critical_1795870088990.jpg';
+import eloaderHeatImg from '../assets/images/sample_eloader_heat_1795870089577.jpg';
+import swollenBatteryImg from '../assets/images/sample_swollen_battery_1795870089779.jpg';
 import type { VoltiLanguage } from '../i18n/translations';
 
 export type DispatchStage =
@@ -31,19 +34,19 @@ export const SAMPLE_PHOTO_PRESETS: SamplePhotoPreset[] = [
   {
     id: 'ebike_critical',
     label: '16% Critical E-Bike',
-    imageUrl: '/src/assets/images/sample_ebike_critical_1795870088990.jpg',
+    imageUrl: ebikeCriticalImg,
     defaultVehicle: 'E-Bike',
   },
   {
     id: 'eloader_heat',
     label: '34% E-Loader in 45°C Heat',
-    imageUrl: '/src/assets/images/sample_eloader_heat_1795870089577.jpg',
+    imageUrl: eloaderHeatImg,
     defaultVehicle: 'E-Rickshaw-Loader',
   },
   {
     id: 'swollen_battery',
     label: 'Swollen Battery Warning',
-    imageUrl: '/src/assets/images/sample_swollen_battery_1795870089779.jpg',
+    imageUrl: swollenBatteryImg,
     defaultVehicle: 'E-Bike',
   },
 ];

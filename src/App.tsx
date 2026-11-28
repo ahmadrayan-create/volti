@@ -3,6 +3,7 @@ import { Database } from 'lucide-react';
 import {
   getMockSolarHostsWithFeeders,
   SEED_DISCO_FEEDERS,
+  SEED_ESCROW_SESSIONS,
 } from '../lib/mockData';
 import type {
   AgentExecutionLog,
@@ -16,7 +17,6 @@ import { JudgeProofDashboard } from './components/JudgeProofDashboard';
 import { MissionControlDrawer } from './components/MissionControlDrawer';
 import { TopNav, type WorkspaceId } from './components/TopNav';
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
-import { WorkspaceSkeleton } from './components/WorkspaceSkeleton';
 import { HostPortalPlaceholder } from './components/workspaces/HostPortalPlaceholder';
 import { RiderDispatchWorkspace } from './components/workspaces/RiderDispatchPlaceholder';
 import { SmartSocketWorkspace } from './components/workspaces/SmartSocketPlaceholder';
@@ -43,7 +43,9 @@ export default function App() {
     getMockSolarHostsWithFeeders(),
   );
   const [feeders, setFeeders] = useState<DiscoFeeder[]>(() => SEED_DISCO_FEEDERS);
-  const [sessions, setSessions] = useState<EscrowSession[]>([]);
+  const [sessions, setSessions] = useState<EscrowSession[]>(
+    () => SEED_ESCROW_SESSIONS,
+  );
   const [logs, setLogs] = useState<AgentExecutionLog[]>([]);
   const [storageMode, setStorageMode] = useState<
     'supabase' | 'in_memory_fallback' | 'loading'
@@ -187,6 +189,17 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
 
+    async function parseJsonIfOk<T>(res: Response): Promise<T | null> {
+      if (!res.ok) return null;
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) return null;
+      try {
+        return (await res.json()) as T;
+      } catch {
+        return null;
+      }
+    }
+
     async function loadInitialData() {
       try {
         const [healthRes, hostsRes, feedersRes, sessionsRes, logsRes] =
@@ -200,37 +213,38 @@ export default function App() {
 
         if (cancelled) return;
 
-        if (healthRes.ok) {
-          const hData = (await healthRes.json()) as {
-            mode?: 'supabase' | 'in_memory_fallback';
-            fallback_reason?: string | null;
-          };
-          if (hData.mode) setStorageMode(hData.mode);
-          if (hData.fallback_reason) setFallbackNotice(hData.fallback_reason);
-        }
+        const [hData, hostsData, feedersData, sessionsData, logsData] =
+          await Promise.all([
+            parseJsonIfOk<{
+              mode?: 'supabase' | 'in_memory_fallback';
+              fallback_reason?: string | null;
+            }>(healthRes),
+            parseJsonIfOk<{
+              mode?: 'supabase' | 'in_memory_fallback';
+              hosts?: SolarHostWithFeeder[];
+            }>(hostsRes),
+            parseJsonIfOk<{ feeders?: DiscoFeeder[] }>(feedersRes),
+            parseJsonIfOk<{ sessions?: EscrowSession[] }>(sessionsRes),
+            parseJsonIfOk<{ logs?: AgentExecutionLog[] }>(logsRes),
+          ]);
 
-        if (hostsRes.ok) {
-          const data = (await hostsRes.json()) as {
-            mode?: 'supabase' | 'in_memory_fallback';
-            hosts?: SolarHostWithFeeder[];
-          };
-          if (data.hosts) setHosts(data.hosts);
-          if (data.mode) setStorageMode(data.mode);
-        }
+        if (cancelled) return;
 
-        if (feedersRes.ok) {
-          const data = (await feedersRes.json()) as { feeders?: DiscoFeeder[] };
-          if (data.feeders) setFeeders(data.feeders);
-        }
+        if (hData?.mode) setStorageMode(hData.mode);
+        if (hData?.fallback_reason) setFallbackNotice(hData.fallback_reason);
 
-        if (sessionsRes.ok) {
-          const data = (await sessionsRes.json()) as { sessions?: EscrowSession[] };
-          if (data.sessions) setSessions(data.sessions);
-        }
+        if (hostsData?.hosts) setHosts(hostsData.hosts);
+        if (hostsData?.mode) setStorageMode(hostsData.mode);
 
-        if (logsRes.ok) {
-          const data = (await logsRes.json()) as { logs?: AgentExecutionLog[] };
-          if (data.logs) setLogs(data.logs);
+        if (feedersData?.feeders) setFeeders(feedersData.feeders);
+        if (sessionsData?.sessions) setSessions(sessionsData.sessions);
+        if (logsData?.logs) setLogs(logsData.logs);
+
+        if (!hData?.mode && !hostsData?.mode) {
+          setStorageMode('in_memory_fallback');
+          setFallbackNotice(
+            'Backend API unavailable — running on seeded local fallback data.',
+          );
         }
       } catch {
         if (!cancelled) {
@@ -250,7 +264,12 @@ export default function App() {
     <div className="flex min-h-screen flex-col bg-[var(--volti-bg)] text-[var(--volti-ink)] transition-colors duration-150">
       <TopNav
         activeWorkspace={activeWorkspace}
-        onSelectWorkspace={navigateWorkspace}
+        onSelectWorkspace={(ws) => {
+          if (demo.isClosingSummaryBeat) {
+            demo.exitDemo();
+          }
+          navigateWorkspace(ws);
+        }}
         missionControlOpen={missionControlOpen}
         onToggleMissionControl={() => setMissionControlOpen((prev) => !prev)}
         demoActive={demo.isActive}
@@ -301,67 +320,61 @@ export default function App() {
           />
         )}
 
-        {storageMode === 'loading' && !demo.isActive ? (
-          <WorkspaceSkeleton />
-        ) : (
-          <>
-            {activeWorkspace === 'dispatch' && (
-              <WorkspaceErrorBoundary
-                areaLabel="Workspace A · Rider Dispatch"
-                onRetry={() => setRetryCounter((c) => c + 1)}
-              >
-                <RiderDispatchWorkspace
-                  dispatch={activeDispatch}
-                  isLockingEscrow={activeSocket.isBusy}
-                  onConfirmAndLockEscrow={handleConfirmAndLockEscrow}
-                  onLaunchScenario3={() => void handleLaunchDemoSession('grid_tied')}
-                  hosts={hosts}
-                  feeders={feeders}
-                  sessions={sessions}
-                  logs={logs}
-                />
-              </WorkspaceErrorBoundary>
-            )}
+        {activeWorkspace === 'dispatch' && (
+          <WorkspaceErrorBoundary
+            areaLabel="Workspace A · Rider Dispatch"
+            onRetry={() => setRetryCounter((c) => c + 1)}
+          >
+            <RiderDispatchWorkspace
+              dispatch={activeDispatch}
+              isLockingEscrow={activeSocket.isBusy}
+              onConfirmAndLockEscrow={handleConfirmAndLockEscrow}
+              onLaunchScenario3={() => void handleLaunchDemoSession('grid_tied')}
+              hosts={hosts}
+              feeders={feeders}
+              sessions={sessions}
+              logs={logs}
+            />
+          </WorkspaceErrorBoundary>
+        )}
 
-            {activeWorkspace === 'socket' && (
-              <WorkspaceErrorBoundary
-                areaLabel="Workspace B · Smart Socket"
-                onRetry={() => setRetryCounter((c) => c + 1)}
-              >
-                <SmartSocketWorkspace
-                  socket={activeSocket}
-                  onLaunchDemoSession={handleLaunchDemoSession}
-                />
-              </WorkspaceErrorBoundary>
-            )}
+        {activeWorkspace === 'socket' && (
+          <WorkspaceErrorBoundary
+            areaLabel="Workspace B · Smart Socket"
+            onRetry={() => setRetryCounter((c) => c + 1)}
+          >
+            <SmartSocketWorkspace
+              socket={activeSocket}
+              onLaunchDemoSession={handleLaunchDemoSession}
+            />
+          </WorkspaceErrorBoundary>
+        )}
 
-            {activeWorkspace === 'hosts' && (
-              <WorkspaceErrorBoundary
-                areaLabel="Workspace C · Host Portal"
-                onRetry={() => setRetryCounter((c) => c + 1)}
-              >
-                <HostPortalPlaceholder
-                  hosts={hosts}
-                  feeders={feeders}
-                  sessions={sessions}
-                  storageMode={storageMode}
-                  preferredHostId={demo.isActive ? demo.preferredDemoHostId : null}
-                  onHostUpdated={handleHostUpdated}
-                  onLogsAppended={handleLogsAppended}
-                  onNodeStatusChange={activeDispatch.setNodeStatus}
-                />
-              </WorkspaceErrorBoundary>
-            )}
+        {activeWorkspace === 'hosts' && (
+          <WorkspaceErrorBoundary
+            areaLabel="Workspace C · Host Portal"
+            onRetry={() => setRetryCounter((c) => c + 1)}
+          >
+            <HostPortalPlaceholder
+              hosts={hosts}
+              feeders={feeders}
+              sessions={sessions}
+              storageMode={storageMode}
+              preferredHostId={demo.isActive ? demo.preferredDemoHostId : null}
+              onHostUpdated={handleHostUpdated}
+              onLogsAppended={handleLogsAppended}
+              onNodeStatusChange={activeDispatch.setNodeStatus}
+            />
+          </WorkspaceErrorBoundary>
+        )}
 
-            {activeWorkspace === 'judge-proof' && (
-              <WorkspaceErrorBoundary
-                areaLabel="Judge Proof Mode"
-                onRetry={() => setRetryCounter((c) => c + 1)}
-              >
-                <JudgeProofDashboard onRunFullDemo={demo.startDemo} />
-              </WorkspaceErrorBoundary>
-            )}
-          </>
+        {activeWorkspace === 'judge-proof' && (
+          <WorkspaceErrorBoundary
+            areaLabel="Judge Proof Mode"
+            onRetry={() => setRetryCounter((c) => c + 1)}
+          >
+            <JudgeProofDashboard onRunFullDemo={demo.startDemo} />
+          </WorkspaceErrorBoundary>
         )}
       </main>
 

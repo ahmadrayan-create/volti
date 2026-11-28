@@ -268,20 +268,21 @@ export function useDemoChoreographer(params: {
   useEffect(() => {
     if (!isActive || isPaused) return;
     const timer = window.setInterval(() => {
-      setElapsedSeconds((prev) => {
-        if (prev >= TOTAL_DEMO_SECONDS) return prev;
-        return prev + 1;
-      });
+      setElapsedSeconds((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(timer);
   }, [isActive, isPaused]);
 
   useEffect(() => {
     if (!isActive) return;
+    if (elapsedSeconds >= TOTAL_DEMO_SECONDS) {
+      exitDemo();
+      return;
+    }
     if (currentBeatIndex > executedBeatRef.current) {
       void runBeatActions(currentBeatIndex);
     }
-  }, [currentBeatIndex, isActive, runBeatActions]);
+  }, [currentBeatIndex, elapsedSeconds, exitDemo, isActive, runBeatActions]);
 
   const closingSummaryMetrics = useMemo(() => {
     const startMs = demoStartedAtIso ? Date.parse(demoStartedAtIso) : 0;
