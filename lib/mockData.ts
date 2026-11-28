@@ -232,3 +232,72 @@ export function appendMockAgentLog(
   mockStore.agent_execution_logs.push(entry);
   return entry;
 }
+
+export function appendMockRiderRequest(
+  req: Omit<RiderRequest, 'id' | 'created_at'> & { id?: string; created_at?: string },
+): RiderRequest {
+  const entry: RiderRequest = {
+    id: req.id ?? crypto.randomUUID(),
+    rider_name: req.rider_name,
+    vehicle_model: req.vehicle_model,
+    battery_chemistry: req.battery_chemistry,
+    detected_soc_pct: req.detected_soc_pct,
+    urgency_level: req.urgency_level,
+    origin_zone: req.origin_zone,
+    destination_zone: req.destination_zone,
+    raw_urdu_transcript: req.raw_urdu_transcript,
+    vision_notes: req.vision_notes,
+    created_at: req.created_at ?? new Date().toISOString(),
+  };
+  mockStore.rider_requests.push(entry);
+  return entry;
+}
+
+export function appendMockEscrowSession(
+  session: Omit<EscrowSession, 'id' | 'created_at'> & { id?: string; created_at?: string },
+): EscrowSession {
+  const entry: EscrowSession = {
+    id: session.id ?? crypto.randomUUID(),
+    request_id: session.request_id,
+    host_id: session.host_id,
+    unlock_pin: session.unlock_pin,
+    allocated_kwh: session.allocated_kwh,
+    delivered_kwh: session.delivered_kwh,
+    rate_pkr: session.rate_pkr,
+    escrow_total_pkr: session.escrow_total_pkr,
+    platform_fee_pkr: session.platform_fee_pkr,
+    status: session.status,
+    reroute_reason: session.reroute_reason,
+    created_at: session.created_at ?? new Date().toISOString(),
+  };
+  mockStore.escrow_sessions.push(entry);
+  return entry;
+}
+
+export function updateMockEscrowSession(
+  id: string,
+  patch: Partial<EscrowSession>,
+): EscrowSession | null {
+  const idx = mockStore.escrow_sessions.findIndex((s) => s.id === id);
+  if (idx === -1) return null;
+  mockStore.escrow_sessions[idx] = {
+    ...mockStore.escrow_sessions[idx],
+    ...patch,
+  };
+  return mockStore.escrow_sessions[idx];
+}
+
+export function updateMockFeederStatus(
+  feederCode: string,
+  currentStatus: DiscoFeeder['current_status'],
+): DiscoFeeder | null {
+  const idx = mockStore.disco_feeders.findIndex(
+    (f) => f.feeder_code === feederCode,
+  );
+  if (idx === -1) return null;
+  mockStore.disco_feeders[idx] = {
+    ...mockStore.disco_feeders[idx],
+    current_status: currentStatus,
+  };
+  return mockStore.disco_feeders[idx];
+}

@@ -45,7 +45,21 @@ Stubbed invocation entrypoint: `callAgent(agentName, input)` in `/lib/agents/ind
 - `GET /api/feeders`
 - `GET /api/logs`
 - `POST /api/agents/invoke`
+- `POST /api/orchestrator/route` (Agent 0 `route_to_agent` execution + `agent_execution_logs` tracing)
+- `GET /api/requests`
+- `POST /api/requests` (persists combined triage profile into `rider_requests`)
+- `GET /api/sessions` (reads `escrow_sessions`)
 
-### 4. Data Access & Fallback (`/lib/supabaseClient.ts`, `/lib/mockData.ts`)
+### 4. Workspace A Live Modules (Prompt 2)
+- Orchestration hook: `/src/hooks/useVoltiDispatch.ts` (`dispatch.riderRequest`, `dispatch.arbitrageResult`, `dispatch.visionResult`)
+- Composer & Recommendation UI: `/src/components/RequestComposer.tsx`, `/src/components/HostRecommendationCard.tsx`
+- Server-side Gemini Runner: `/lib/agents/orchestratorRunner.ts`, `/lib/agents/geminiClient.ts`
+
+### 5. Workspace B Live Modules (Prompt 3)
+- Smart Socket & Escrow hook: `/src/hooks/useSmartSocketSession.ts`
+- Smart Socket & Chaos UI: `/src/components/SmartSocketCard.tsx`, `/src/components/ChaosSimulatorButton.tsx`, `/src/components/workspaces/SmartSocketPlaceholder.tsx`
+- Server-side Agent 3 Runner: `/lib/agents/agent3Runner.ts`
+
+### 6. Data Access & Fallback (`/lib/supabaseClient.ts`, `/lib/mockData.ts`)
 - Connects to Supabase PostgreSQL via `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
 - Automatically falls back to the seeded in-memory repository (`mockStore`) when Supabase credentials are absent.

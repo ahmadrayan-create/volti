@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { callAgent, ORDERED_AGENTS, type AgentName } from './lib/agents';
+import { routeToAgent, type RouteToAgentRequest } from './lib/agents/orchestratorRunner';
 import { getVoltiRepository } from './lib/supabaseClient';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -13,7 +14,7 @@ async function startServer() {
   const app = express();
   const port = Number(process.env.PORT ?? 3000);
 
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '15mb' }));
 
   // 1. Health & repository mode check
   app.get('/api/health', (_req, res) => {
@@ -69,7 +70,7 @@ async function startServer() {
     }
   });
 
-  // 5. Isolated agent invocation endpoint (stubbed in Prompt 1)
+  // 5. Isolated agent invocation endpoint
   app.post('/api/agents/invoke', async (req, res) => {
     try {
       const { agent_name, input } = req.body as {
@@ -98,6 +99,108 @@ async function startServer() {
     } catch (error) {
       res.status(500).json({
         error: error instanceof Error ? error.message : 'Agent invocation failed',
+      });
+    }
+  });
+
+  // 6. Agent 0 Orchestrator routing endpoint (Prompt 2 live pipeline)
+  app.post('/api/orchestrator/route', async (req, res) => {
+    try {
+      const body = req.body as Partial<RouteToAgentRequest>;
+      if (!body.agent_name || !body.action) {
+        res.status(400).json({ error: 'agent_name and action are required' });
+        return;
+      }
+
+      const outcome = await routeToAgent({
+        agent_name: body.agent_name,
+        action: body.action,
+        step_order: body.step_order ?? 1,
+        session_id: body.session_id ?? null,
+        payload: body.payload ?? {},
+      });
+
+      if (outcome.status === 'error') {
+        res.status(500).json(outcome);
+        return;
+      }
+
+      res.json(outcome);
+    } catch (error) {
+      res.status(500).json({
+        status: 'error',
+        error: error instanceof Error ? error.message : 'Orchestrator route failed',
+      });
+    }
+  });
+
+  // 7. Rider Requests persistence (Prompt 2)
+  app.get('/api/requests', async (_req, res) => {
+    try {
+      const repo = getVoltiRepository();
+      const requests = await repo.listRiderRequests();
+      res.json({ mode: repo.mode, requests });
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to load rider requests',
+      });
+    }
+  });
+
+  app.post('/api/requests', async (req, res) => {
+    try {
+      const body = req.body as {
+        rider_name?: string;
+        vehicle_model?: string;
+        battery_chemistry?: string;
+        detected_soc_pct?: number;
+        urgency_level?: 'critical' | 'standard' | 'scheduled';
+        origin_zone?: string;
+        destination_zone?: string;
+        raw_urdu_transcript?: string;
+        vision_notes?: string;
+      };
+
+      if (
+        typeof body.detected_soc_pct !== 'number' ||
+        !body.vehicle_model ||
+        !body.origin_zone ||
+        !body.destination_zone
+      ) {
+        res.status(400).json({ error: 'Missing required rider_requests fields' });
+        return;
+      }
+
+      const repo = getVoltiRepository();
+      const created = await repo.insertRiderRequest({
+        rider_name: body.rider_name ?? 'Demo Rider',
+        vehicle_model: body.vehicle_model,
+        battery_chemistry: body.battery_chemistry ?? 'lithium_ion',
+        detected_soc_pct: body.detected_soc_pct,
+        urgency_level: body.urgency_level ?? 'standard',
+        origin_zone: body.origin_zone,
+        destination_zone: body.destination_zone,
+        raw_urdu_transcript: body.raw_urdu_transcript ?? '',
+        vision_notes: body.vision_notes ?? '',
+      });
+
+      res.status(201).json({ mode: repo.mode, request: created });
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to insert rider request',
+      });
+    }
+  });
+
+  // 8. Escrow Sessions listing (Prompt 3)
+  app.get('/api/sessions', async (_req, res) => {
+    try {
+      const repo = getVoltiRepository();
+      const sessions = await repo.listEscrowSessions();
+      res.json({ mode: repo.mode, sessions });
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to load escrow sessions',
       });
     }
   });
