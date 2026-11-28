@@ -1,0 +1,70 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Sunlight High-Contrast Mode (Light) */
+  --volti-bg: #f8fafc;
+  --volti-surface: #ffffff;
+  --volti-surface-alt: #f1f5f9;
+  --volti-border: #cbd5e1;
+  --volti-border-strong: #94a3b8;
+  --volti-ink: #090d16;
+  --volti-ink-muted: #475569;
+
+  /* Semantic Grid & Safety Tokens */
+  --volti-emerald: #047857;
+  --volti-amber: #b45309;
+  --volti-crimson: #b91c1c;
+}
+
+.dark {
+  /* Obsidian Mission Control (Dark) */
+  --volti-bg: #090d12;
+  --volti-surface: #111722;
+  --volti-surface-alt: #161f2e;
+  --volti-border: #1e293b;
+  --volti-border-strong: #334155;
+  --volti-ink: #f8fafc;
+  --volti-ink-muted: #94a3b8;
+
+  /* Semantic Grid & Safety Tokens */
+  --volti-emerald: #10b981;
+  --volti-amber: #f59e0b;
+  --volti-crimson: #ef4444;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--volti-bg);
+    color: var(--volti-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Global tabular-nums enforcement for all live numeric readouts (kWh, PKR, V, A, °C) */
+.tabular-nums,
+[data-numeric='true'] {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.dark body {
+  letter-spacing: 0.005em;
+}

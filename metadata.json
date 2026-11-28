@@ -1,0 +1,6 @@
+{
+  "name": "VOLTI",
+  "description": "Your roof powers their ride. Autonomous Solar-to-EV Energy & Micro-Grid Broker Agent for Pakistan's 2/3-wheeler EVs and solar households.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
