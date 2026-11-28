@@ -14,6 +14,7 @@ import type {
   EscrowSession,
   SolarHostWithFeeder,
 } from '../../lib/types';
+import type { VoltiLanguage } from '../i18n/translations';
 
 export interface TelemetryPoint {
   tick: number;
@@ -22,14 +23,22 @@ export interface TelemetryPoint {
 }
 
 export function useSmartSocketSession(params: {
+  language?: VoltiLanguage;
   onLogsAppended: (logs: AgentExecutionLog[]) => void;
   onNodeStatusChange: (
     agent: AgentName,
     update: { status: AgentStepStatus; latency_ms?: number | null; rawPayload?: unknown },
   ) => void;
   onFeederUpdated: (feeder: DiscoFeeder) => void;
+  onSessionsRefresh?: () => void;
 }) {
-  const { onLogsAppended, onNodeStatusChange, onFeederUpdated } = params;
+  const {
+    language = 'ur',
+    onLogsAppended,
+    onNodeStatusChange,
+    onFeederUpdated,
+    onSessionsRefresh,
+  } = params;
 
   const [session, setSession] = useState<EscrowSession | null>(null);
   const [host, setHost] = useState<SolarHostWithFeeder | null>(null);
@@ -134,7 +143,10 @@ export function useSmartSocketSession(params: {
       completingRef.current = false;
 
       try {
-        const result = await invokeAgent3<LockEscrowResult>('lock_escrow', args);
+        const result = await invokeAgent3<LockEscrowResult>('lock_escrow', {
+          ...args,
+          language,
+        });
         setSession(result.session);
         setHost(result.host);
         setFeeder(result.feeder);
@@ -143,6 +155,7 @@ export function useSmartSocketSession(params: {
         setSafeMaxAmps(result.safe_max_amps);
         setThermalReason(result.thermal_reason);
         setUrduBrief(result.urdu_brief);
+        onSessionsRefresh?.();
         return result;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to lock escrow';
@@ -152,7 +165,7 @@ export function useSmartSocketSession(params: {
         setIsBusy(false);
       }
     },
-    [invokeAgent3],
+    [invokeAgent3, language, onSessionsRefresh],
   );
 
   const verifyPinAndActivate = useCallback(
@@ -169,6 +182,7 @@ export function useSmartSocketSession(params: {
         );
         setSession(res.session);
         setHost(res.host);
+        onSessionsRefresh?.();
         if (res.outcome === 'earthing_fault_refunded') {
           setErrorMessage(res.message);
         }
@@ -180,7 +194,7 @@ export function useSmartSocketSession(params: {
         setIsBusy(false);
       }
     },
-    [invokeAgent3, session],
+    [invokeAgent3, onSessionsRefresh, session],
   );
 
   const completeSession = useCallback(
@@ -197,13 +211,14 @@ export function useSmartSocketSession(params: {
         setDeliveredKwh(res.session.allocated_kwh);
         deliveredRef.current = res.session.allocated_kwh;
         setCompletionResult(res);
+        onSessionsRefresh?.();
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : 'Failed to settle session');
       } finally {
         completingRef.current = false;
       }
     },
-    [invokeAgent3],
+    [invokeAgent3, onSessionsRefresh],
   );
 
   const simulateFeederOutage = useCallback(async () => {
@@ -217,6 +232,7 @@ export function useSmartSocketSession(params: {
         {
           session_id: session.id,
           delivered_kwh: deliveredRef.current,
+          language,
         },
         session.id,
       );
@@ -226,6 +242,7 @@ export function useSmartSocketSession(params: {
         onFeederUpdated(res.feeder);
       }
       setRerouteResult(res);
+      onSessionsRefresh?.();
 
       if (res.outcome === 'rerouted' && res.new_session && res.backup_host) {
         setSession(res.new_session);
@@ -250,7 +267,7 @@ export function useSmartSocketSession(params: {
     } finally {
       setIsBusy(false);
     }
-  }, [invokeAgent3, onFeederUpdated, session]);
+  }, [invokeAgent3, language, onFeederUpdated, onSessionsRefresh, session]);
 
   const simulateHostFault = useCallback(async () => {
     if (!session || session.status !== 'active') return;
@@ -267,12 +284,13 @@ export function useSmartSocketSession(params: {
       );
       setSession(res.session);
       setFaultResult(res);
+      onSessionsRefresh?.();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Host fault handling failed');
     } finally {
       setIsBusy(false);
     }
-  }, [invokeAgent3, session]);
+  }, [invokeAgent3, onSessionsRefresh, session]);
 
   // Live telemetry & metering interval while session === 'active'
   useEffect(() => {

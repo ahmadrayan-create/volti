@@ -41,6 +41,41 @@ async function startServer() {
     }
   });
 
+  app.patch('/api/hosts/:id', async (req, res) => {
+    try {
+      const hostId = req.params.id;
+      const body = req.body as {
+        is_available?: boolean;
+        price_per_kwh_pkr?: number;
+      };
+
+      const patch: { is_available?: boolean; price_per_kwh_pkr?: number } = {};
+      if (typeof body.is_available === 'boolean') {
+        patch.is_available = body.is_available;
+      }
+      if (typeof body.price_per_kwh_pkr === 'number' && !Number.isNaN(body.price_per_kwh_pkr)) {
+        patch.price_per_kwh_pkr = Math.min(45, Math.max(8.5, Number(body.price_per_kwh_pkr.toFixed(2))));
+      }
+
+      if (Object.keys(patch).length === 0) {
+        res.status(400).json({ error: 'Provide is_available or price_per_kwh_pkr to update' });
+        return;
+      }
+
+      const repo = getVoltiRepository();
+      const updated = await repo.updateSolarHost(hostId, patch);
+      if (!updated) {
+        res.status(404).json({ error: 'Solar host not found' });
+        return;
+      }
+      res.json({ mode: repo.mode, host: updated });
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to update solar host',
+      });
+    }
+  });
+
   // 3. DISCO feeders status & load-shedding schedule
   app.get('/api/feeders', async (_req, res) => {
     try {

@@ -32,6 +32,7 @@ export const AGENT_DISPLAY_ORDER: AgentDisplayMeta[] = [
       'query_nearby_solar_hosts',
       'check_disco_feeder_schedule',
       'calculate_net_arbitrage_score',
+      'query_host_ledger',
     ],
   },
   {

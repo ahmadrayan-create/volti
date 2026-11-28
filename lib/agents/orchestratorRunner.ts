@@ -13,6 +13,7 @@ import {
   AGENT_2_SYSTEM_PROMPT,
   calculateNetArbitrageScoreDeclaration,
   checkDiscoFeederScheduleDeclaration,
+  queryHostLedgerDeclaration,
   queryNearbySolarHostsDeclaration,
 } from './agent2_arbitrage';
 import { AGENT_3_SYSTEM_PROMPT } from './agent3_escrow_guardian';
@@ -22,6 +23,7 @@ import {
   runAgent3HostFault,
   runAgent3LockEscrow,
   runAgent3VerifyPin,
+  type VoltiBriefLanguage,
 } from './agent3Runner';
 import { getGeminiClient } from './geminiClient';
 import type { Agent2Output, AgentName } from './types';
@@ -78,8 +80,19 @@ export interface ArbitrageRouteResult {
 
 export interface UrduBriefResult {
   urdu_text: string;
+  language?: VoltiBriefLanguage;
   audio_base64: string | null;
   mime_type: string;
+}
+
+export interface HostLedgerQueryResult {
+  answer_text: string;
+  supporting_numbers: {
+    volti_earnings_pkr: number;
+    nepra_equivalent_pkr: number;
+    delta_pkr: number;
+    sessions_counted: number;
+  };
 }
 
 const VEHICLE_PACK_KWH: Record<string, number> = {
@@ -617,21 +630,151 @@ Step 4: Return ONLY valid JSON with { "ranked_hosts": [{ "host_id", "score", "re
   };
 }
 
+async function runAgent2HostLedgerQuery(payload: {
+  host_id: string;
+  natural_language_question: string;
+}): Promise<HostLedgerQueryResult> {
+  const ai = getGeminiClient();
+  const repo = getVoltiRepository();
+  const host = await repo.getSolarHostById(payload.host_id);
+  if (!host) {
+    throw new Error(`Solar host ${payload.host_id} not found`);
+  }
+  const allSessions = await repo.listEscrowSessions();
+  const hostSessions = allSessions.filter((s) => s.host_id === payload.host_id);
+
+  const NEPRA_RATE = 8.13;
+  const deliveredSessions = hostSessions.filter(
+    (s) => s.status === 'completed' || s.delivered_kwh > 0,
+  );
+
+  let voltiEarnings = 0;
+  let nepraEquivalent = 0;
+  let totalKwh = 0;
+
+  for (const s of deliveredSessions) {
+    const kwh =
+      s.status === 'completed' && s.delivered_kwh <= 0
+        ? s.allocated_kwh
+        : s.delivered_kwh;
+    totalKwh += kwh;
+    voltiEarnings += kwh * s.rate_pkr;
+    nepraEquivalent += kwh * NEPRA_RATE;
+  }
+
+  const supportingNumbers = {
+    volti_earnings_pkr: Number(voltiEarnings.toFixed(2)),
+    nepra_equivalent_pkr: Number(nepraEquivalent.toFixed(2)),
+    delta_pkr: Number((voltiEarnings - nepraEquivalent).toFixed(2)),
+    sessions_counted: deliveredSessions.length,
+  };
+
+  const executeLedgerTool = () => ({
+    host_id: host.id,
+    host_name: host.host_name,
+    feeder_code: host.feeder_code,
+    current_rate_pkr: host.price_per_kwh_pkr,
+    nepra_buyback_rate_pkr: NEPRA_RATE,
+    total_delivered_kwh: Number(totalKwh.toFixed(2)),
+    total_reservations_on_host: hostSessions.length,
+    supporting_numbers: supportingNumbers,
+  });
+
+  const tools = [{ functionDeclarations: [queryHostLedgerDeclaration] }];
+  const contents: Array<Record<string, unknown>> = [
+    {
+      role: 'user',
+      parts: [
+        {
+          text: `Host ID: ${payload.host_id}
+Question from solar host: "${payload.natural_language_question}"
+
+Step 1: Call query_host_ledger(host_id="${payload.host_id}", natural_language_question="${payload.natural_language_question}").
+Step 2: Using the exact returned numbers (and without inventing any figures), write a concise, helpful answer in the EXACT SAME language and script as the user's question (English if asked in English, Urdu script if asked in Urdu script, Roman-Urdu if asked in Roman-Urdu).
+Return ONLY valid JSON: { "answer_text": "...", "supporting_numbers": { "volti_earnings_pkr": number, "nepra_equivalent_pkr": number, "delta_pkr": number, "sessions_counted": number } }`,
+        },
+      ],
+    },
+  ];
+
+  let finalText = '';
+  for (let turn = 0; turn < 3; turn++) {
+    const res = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: contents as never,
+      config: {
+        systemInstruction: `${AGENT_2_SYSTEM_PROMPT} You also act as the host ledger analyst using query_host_ledger. Always match the user's language/script (English, Urdu script, or Roman-Urdu).`,
+        tools,
+      },
+    });
+
+    const candidateContent = res.candidates?.[0]?.content;
+    const functionCalls = res.functionCalls;
+
+    if (functionCalls && functionCalls.length > 0 && candidateContent) {
+      contents.push(candidateContent as unknown as Record<string, unknown>);
+      const responseParts = functionCalls.map((fc) => ({
+        functionResponse: {
+          id: fc.id,
+          name: fc.name,
+          response: { result: executeLedgerTool() },
+        },
+      }));
+      contents.push({ role: 'user', parts: responseParts });
+      continue;
+    }
+
+    finalText = (res.text ?? '').trim();
+    break;
+  }
+
+  let answerText = '';
+  const match = finalText.match(/\{[\s\S]*\}/);
+  if (match) {
+    try {
+      const parsed = JSON.parse(match[0]) as { answer_text?: string };
+      if (parsed.answer_text) {
+        answerText = parsed.answer_text;
+      }
+    } catch {
+      // fallback below
+    }
+  }
+  if (!answerText) {
+    answerText =
+      finalText ||
+      `Across ${supportingNumbers.sessions_counted} sessions on ${host.host_name}, Volti earned Rs ${supportingNumbers.volti_earnings_pkr.toFixed(2)} vs Rs ${supportingNumbers.nepra_equivalent_pkr.toFixed(2)} under NEPRA Rs 8.13/kWh (+Rs ${supportingNumbers.delta_pkr.toFixed(2)} extra).`;
+  }
+
+  return {
+    answer_text: answerText,
+    supporting_numbers: supportingNumbers,
+  };
+}
+
 async function runDraftUrduVoiceBrief(payload: {
   selected_host: HydratedRankedHost;
   kwh_needed: number;
+  language?: VoltiBriefLanguage;
 }): Promise<UrduBriefResult> {
   const ai = getGeminiClient();
+  const lang: VoltiBriefLanguage = payload.language ?? 'ur';
+  const langDirective =
+    lang === 'en'
+      ? 'Output ONLY clear, natural English.'
+      : lang === 'roman'
+        ? 'Output ONLY natural Pakistani Roman-Urdu using Latin letters.'
+        : 'Output ONLY Urdu script.';
 
   const textRes = await ai.models.generateContent({
     model: 'gemini-4-hydrogen',
-    contents: `Write a short, warm, crystal-clear 2-sentence Urdu confirmation brief for a Pakistani EV rider summarizing this draft solar charging match (do NOT claim escrow is already locked; say it is ready to confirm):
+    contents: `Write a short, warm, crystal-clear 2-sentence confirmation brief for a Pakistani EV rider summarizing this draft solar charging match (do NOT claim escrow is already locked; say it is ready to confirm):
 Host: ${payload.selected_host.host_name} in ${payload.selected_host.zone_area}
 Backup: ${payload.selected_host.inverter_type === 'hybrid_storage' ? 'Hybrid solar backup (immune to load-shedding)' : 'Grid-tied solar'}
 Rate: Rs ${payload.selected_host.price_per_kwh_pkr} per kWh
 Energy: ${payload.kwh_needed} kWh
 Thermal Safe Cap: ${payload.selected_host.safe_max_amps} Amps
-Output ONLY the Urdu script text.`,
+${langDirective}`,
     config: {
       systemInstruction: AGENT_3_SYSTEM_PROMPT,
     },
@@ -648,7 +791,10 @@ Output ONLY the Urdu script text.`,
           {
             text: urduText,
             speechMetadata: {
-              style: 'Clear, helpful Pakistani EV dispatch assistant',
+              style:
+                lang === 'en'
+                  ? 'Clear, helpful Pakistani EV dispatch assistant speaking English'
+                  : 'Clear, helpful Pakistani EV dispatch assistant',
             },
           },
         ],
@@ -669,6 +815,7 @@ Output ONLY the Urdu script text.`,
 
   return {
     urdu_text: urduText,
+    language: lang,
     audio_base64: audioBase64,
     mime_type: 'audio/wav',
   };
@@ -681,6 +828,7 @@ export interface RouteToAgentRequest {
     | 'vision'
     | 'voice'
     | 'arbitrage'
+    | 'host_ledger_query'
     | 'draft_brief'
     | 'lock_escrow'
     | 'verify_pin'
@@ -699,6 +847,7 @@ export async function routeToAgent(req: RouteToAgentRequest) {
     vision: 'parse_dashboard_vision',
     voice: 'transcribe_urdu_intent',
     arbitrage: 'calculate_net_arbitrage_score',
+    host_ledger_query: 'query_host_ledger',
     draft_brief: 'generate_urdu_voice_brief',
     lock_escrow: 'lock_escrow_session',
     verify_pin: 'issue_smart_socket_pin',
@@ -774,6 +923,16 @@ export async function routeToAgent(req: RouteToAgentRequest) {
         },
       );
     } else if (
+      req.agent_name === 'agent_2_arbitrage' &&
+      req.action === 'host_ledger_query'
+    ) {
+      result = await runAgent2HostLedgerQuery(
+        req.payload as {
+          host_id: string;
+          natural_language_question: string;
+        },
+      );
+    } else if (
       req.agent_name === 'agent_3_escrow_guardian' &&
       req.action === 'draft_brief'
     ) {
@@ -781,6 +940,7 @@ export async function routeToAgent(req: RouteToAgentRequest) {
         req.payload as {
           selected_host: HydratedRankedHost;
           kwh_needed: number;
+          language?: VoltiBriefLanguage;
         },
       );
     } else if (
@@ -795,6 +955,7 @@ export async function routeToAgent(req: RouteToAgentRequest) {
           vehicle_model?: string;
           battery_chemistry?: string;
           ambient_temp_override?: number;
+          language?: VoltiBriefLanguage;
         },
       );
       extraLogs = res.logs;
@@ -831,7 +992,11 @@ export async function routeToAgent(req: RouteToAgentRequest) {
       req.action === 'feeder_outage'
     ) {
       const res = await runAgent3FeederOutage(
-        req.payload as { session_id: string; delivered_kwh: number },
+        req.payload as {
+          session_id: string;
+          delivered_kwh: number;
+          language?: VoltiBriefLanguage;
+        },
       );
       extraLogs = res.logs;
       result = res;

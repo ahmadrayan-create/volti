@@ -7,13 +7,13 @@
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
   /* Sunlight High-Contrast Mode (Light) */
-  --volti-bg: #f8fafc;
+  --volti-bg: #ffffff;
   --volti-surface: #ffffff;
   --volti-surface-alt: #f1f5f9;
-  --volti-border: #cbd5e1;
-  --volti-border-strong: #94a3b8;
-  --volti-ink: #090d16;
-  --volti-ink-muted: #475569;
+  --volti-border: #94a3b8;
+  --volti-border-strong: #475569;
+  --volti-ink: #020617;
+  --volti-ink-muted: #334155;
 
   /* Semantic Grid & Safety Tokens */
   --volti-emerald: #047857;
@@ -67,4 +67,21 @@
 
 .dark body {
   letter-spacing: 0.005em;
+}
+
+/* Sunlight High-Contrast oversized touch target aid */
+.sunlight-mode button,
+.sunlight-mode select,
+.sunlight-mode input {
+  min-height: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

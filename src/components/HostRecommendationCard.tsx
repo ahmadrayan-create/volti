@@ -7,11 +7,20 @@ import {
   ShieldCheck,
   AlertTriangle,
   Loader2,
+  FileText,
 } from 'lucide-react';
 import type {
   ArbitrageRouteResult,
   UrduBriefResult,
 } from '../../lib/agents/orchestratorRunner';
+import type {
+  AgentExecutionLog,
+  DiscoFeeder,
+  EscrowSession,
+  SolarHostWithFeeder,
+} from '../../lib/types';
+import { useVoltiPreferences } from '../contexts/VoltiPreferencesContext';
+import { MicroGridRadar } from './MicroGridRadar';
 
 interface HostRecommendationCardProps {
   arbitrageResult: ArbitrageRouteResult;
@@ -20,6 +29,12 @@ interface HostRecommendationCardProps {
   kwhNeeded: number;
   isLockingEscrow: boolean;
   onConfirmAndLockEscrow: (hostId: string) => void;
+  hosts: SolarHostWithFeeder[];
+  feeders: DiscoFeeder[];
+  sessions: EscrowSession[];
+  logs: AgentExecutionLog[];
+  riderZone?: string | null;
+  riderRangeKm?: number | null;
 }
 
 export function HostRecommendationCard({
@@ -29,7 +44,14 @@ export function HostRecommendationCard({
   kwhNeeded,
   isLockingEscrow,
   onConfirmAndLockEscrow,
+  hosts,
+  feeders,
+  sessions,
+  logs,
+  riderZone,
+  riderRangeKm,
 }: HostRecommendationCardProps) {
+  const { t, language } = useVoltiPreferences();
   const [showAlternatives, setShowAlternatives] = useState(true);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [chosenHostId, setChosenHostId] = useState<string>(
@@ -87,10 +109,13 @@ export function HostRecommendationCard({
   const estimatedCostPkr = Number(
     (winner.price_per_kwh_pkr * kwhNeeded).toFixed(0),
   );
+  const briefDir =
+    (urduBrief?.language ?? language) === 'ur' ? 'rtl' : 'ltr';
 
   return (
     <section
-      aria-label="Autonomous Host Recommendation"
+      dir={language === 'ur' ? 'rtl' : 'ltr'}
+      aria-label={t.agentSelectedHost}
       className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-5 sm:p-6 space-y-5"
     >
       {/* Winner Header */}
@@ -99,13 +124,15 @@ export function HostRecommendationCard({
           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
             <span className="text-[var(--volti-emerald)]">
               {winner.host_id === arbitrageResult.selected_host_id
-                ? '#1 Agent-Selected Solar Host'
-                : 'Selected Alternative Host'}
+                ? t.agentSelectedHost
+                : t.selectedAltHost}
             </span>
             <span aria-hidden="true" className="text-[var(--volti-ink-muted)]">
               ·
             </span>
             <span
+              role="status"
+              aria-label={isHybrid ? t.hybridSafe : t.gridTiedRisk}
               className={`inline-flex items-center gap-1 ${
                 isHybrid
                   ? 'text-[var(--volti-emerald)]'
@@ -117,9 +144,7 @@ export function HostRecommendationCard({
               ) : (
                 <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              <span>
-                {isHybrid ? 'Hybrid Solar+Storage · Safe' : 'Grid-Tied · Feeder Dependent'}
-              </span>
+              <span>{isHybrid ? t.hybridSafe : t.gridTiedRisk}</span>
             </span>
             <span aria-hidden="true" className="text-[var(--volti-ink-muted)]">
               ·
@@ -142,25 +167,25 @@ export function HostRecommendationCard({
         {/* Key Economics & Thermal Metrics */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:shrink-0">
           <div className="rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3.5 py-2.5">
-            <p className="text-[11px] text-[var(--volti-ink-muted)]">Solar Rate</p>
+            <p className="text-[11px] text-[var(--volti-ink-muted)]">{t.solarRate}</p>
             <p className="mt-1 font-mono-tabular text-lg font-bold text-[var(--volti-ink)]">
               Rs {winner.price_per_kwh_pkr}/kWh
             </p>
           </div>
           <div className="rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3.5 py-2.5">
-            <p className="text-[11px] text-[var(--volti-ink-muted)]">Rider Savings</p>
+            <p className="text-[11px] text-[var(--volti-ink-muted)]">{t.riderSavings}</p>
             <p className="mt-1 font-mono-tabular text-lg font-bold text-[var(--volti-emerald)]">
               {winner.rider_savings_pct}%
             </p>
           </div>
           <div className="rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3.5 py-2.5">
-            <p className="text-[11px] text-[var(--volti-ink-muted)]">Detour</p>
+            <p className="text-[11px] text-[var(--volti-ink-muted)]">{t.detour}</p>
             <p className="mt-1 font-mono-tabular text-lg font-bold text-[var(--volti-ink)]">
               {winner.detour_km.toFixed(1)} km
             </p>
           </div>
           <div className="rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3.5 py-2.5">
-            <p className="text-[11px] text-[var(--volti-ink-muted)]">Est. Charge</p>
+            <p className="text-[11px] text-[var(--volti-ink-muted)]">{t.estCharge}</p>
             <p className="mt-1 font-mono-tabular text-lg font-bold text-[var(--volti-ink)]">
               Rs {estimatedCostPkr}
             </p>
@@ -168,16 +193,38 @@ export function HostRecommendationCard({
         </div>
       </div>
 
-      {/* Urdu Audio Dispatch Brief (Draft Recommendation TTS) */}
-      <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
+      {/* Bilingual Audio Dispatch Brief + Persistent On-Screen Transcript + Shared Micro-Grid Radar Inset */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 lg:col-span-7 flex flex-col justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs font-semibold text-[var(--volti-ink-muted)]">
-              Urdu Audio Dispatch Brief (Draft Recommendation)
+              {t.audioBriefTitle}
             </p>
+
+            {urduBrief?.audio_base64 && (
+              <button
+                type="button"
+                onClick={() =>
+                  playUrduBriefAudio(urduBrief.audio_base64!, urduBrief.mime_type)
+                }
+                aria-label={t.replayAudioBrief}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-4 py-2 text-xs font-semibold text-[var(--volti-ink)] whitespace-nowrap shrink-0 hover:border-[var(--volti-emerald)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+              >
+                <Volume2 className="h-4 w-4 text-[var(--volti-emerald)]" aria-hidden="true" />
+                <span>{isPlayingAudio ? t.playingAudioBrief : t.replayAudioBrief}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Readable On-Screen Transcript beneath audio control */}
+          <div className="rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface)] p-3.5 space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--volti-emerald)]">
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.audioTranscriptLabel}</span>
+            </div>
             {urduBrief ? (
               <p
-                dir="rtl"
+                dir={briefDir}
                 className="text-sm font-medium text-[var(--volti-ink)] leading-relaxed"
               >
                 {urduBrief.urdu_text}
@@ -186,23 +233,24 @@ export function HostRecommendationCard({
               <p className="text-xs text-[var(--volti-amber)]">{briefError}</p>
             ) : (
               <p className="text-xs text-[var(--volti-ink-muted)]">
-                Synthesizing Urdu spoken summary…
+                {t.synthesizingBrief}
               </p>
             )}
           </div>
+        </div>
 
-          {urduBrief?.audio_base64 && (
-            <button
-              type="button"
-              onClick={() =>
-                playUrduBriefAudio(urduBrief.audio_base64!, urduBrief.mime_type)
-              }
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-4 py-2 text-xs font-semibold text-[var(--volti-ink)] whitespace-nowrap shrink-0 hover:border-[var(--volti-emerald)]"
-            >
-              <Volume2 className="h-4 w-4 text-[var(--volti-emerald)]" aria-hidden="true" />
-              <span>{isPlayingAudio ? 'Playing Urdu Brief…' : 'Replay Urdu Brief'}</span>
-            </button>
-          )}
+        {/* Persistent Shared Multan Micro-Grid Radar Inset */}
+        <div className="lg:col-span-5">
+          <MicroGridRadar
+            compact
+            hosts={hosts}
+            feeders={feeders}
+            sessions={sessions}
+            logs={logs}
+            riderZone={riderZone}
+            riderRangeKm={riderRangeKm}
+            selectedHostId={winner.host_id}
+          />
         </div>
       </div>
 
@@ -212,12 +260,12 @@ export function HostRecommendationCard({
           <button
             type="button"
             onClick={() => setShowAlternatives((prev) => !prev)}
-            className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[var(--volti-ink-muted)] hover:text-[var(--volti-ink)]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-[var(--volti-ink-muted)] hover:text-[var(--volti-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
           >
             <span>
               {showAlternatives
-                ? `Hide ${runnerUps.length} Alternative Hosts`
-                : `Compare ${runnerUps.length} Alternative Hosts`}
+                ? `${t.hideAlternatives} (${runnerUps.length})`
+                : `${t.compareAlternatives} (${runnerUps.length})`}
             </span>
             {showAlternatives ? (
               <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
@@ -231,12 +279,12 @@ export function HostRecommendationCard({
               <table className="w-full min-w-[680px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-[var(--volti-border)] bg-[var(--volti-surface-alt)] text-[var(--volti-ink-muted)]">
-                    <th className="px-4 py-2.5 font-semibold">Alternative Host</th>
-                    <th className="px-4 py-2.5 font-semibold">Backup Type</th>
-                    <th className="px-4 py-2.5 font-semibold text-right">Rate</th>
-                    <th className="px-4 py-2.5 font-semibold text-right">Rider Savings</th>
-                    <th className="px-4 py-2.5 font-semibold text-right">Detour</th>
-                    <th className="px-4 py-2.5 font-semibold text-right">Select</th>
+                    <th className="px-4 py-2.5 font-semibold">{t.altHostCol}</th>
+                    <th className="px-4 py-2.5 font-semibold">{t.backupTypeCol}</th>
+                    <th className="px-4 py-2.5 font-semibold text-right">{t.rateCol}</th>
+                    <th className="px-4 py-2.5 font-semibold text-right">{t.riderSavings}</th>
+                    <th className="px-4 py-2.5 font-semibold text-right">{t.detour}</th>
+                    <th className="px-4 py-2.5 font-semibold text-right">{t.selectCol}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--volti-border)]">
@@ -276,9 +324,9 @@ export function HostRecommendationCard({
                           <button
                             type="button"
                             onClick={() => setChosenHostId(alt.host_id)}
-                            className="rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-3 py-1.5 text-[11px] font-semibold text-[var(--volti-ink)] hover:border-[var(--volti-emerald)]"
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-4 py-2 text-xs font-semibold text-[var(--volti-ink)] hover:border-[var(--volti-emerald)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
                           >
-                            Switch
+                            {t.switchHostBtn}
                           </button>
                         </td>
                       </tr>
@@ -294,28 +342,28 @@ export function HostRecommendationCard({
       {/* Wired Confirm & Lock Escrow CTA -> Agent 3 -> Workspace B */}
       <div className="flex flex-col items-start justify-between gap-3 border-t border-[var(--volti-border)] pt-4 sm:flex-row sm:items-center">
         <p className="text-xs text-[var(--volti-ink-muted)]">
-          Selected Host:{' '}
+          {t.selectedHostSummary}:{' '}
           <span className="font-semibold text-[var(--volti-ink)]">
             {winner.host_name}
           </span>{' '}
-          · Locks 85%/15% escrow & issues Smart Socket PIN
+          · 85%/15% Escrow & PIN
         </p>
 
         <button
           type="button"
           disabled={isLockingEscrow}
           onClick={() => onConfirmAndLockEscrow(winner.host_id)}
-          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald)] px-5 py-2.5 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-60 whitespace-nowrap shrink-0"
+          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald)] px-5 py-2.5 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-60 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
         >
           {isLockingEscrow ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              <span>Agent 3 Locking Escrow…</span>
+              <span>{t.lockingEscrow}</span>
             </>
           ) : (
             <>
               <Lock className="h-4 w-4" aria-hidden="true" />
-              <span>Confirm & Lock Escrow</span>
+              <span>{t.confirmLockEscrow}</span>
             </>
           )}
         </button>

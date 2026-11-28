@@ -72,6 +72,26 @@ export const calculateNetArbitrageScoreDeclaration: FunctionDeclaration = {
   },
 };
 
+export const queryHostLedgerDeclaration: FunctionDeclaration = {
+  name: 'query_host_ledger',
+  description:
+    'Answers natural-language earnings and settlement questions for a specific solar host in English, Urdu, or Roman-Urdu by computing real totals from escrow_sessions against NEPRA Rs 8.13/kWh buyback.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      host_id: {
+        type: Type.STRING,
+        description: 'UUID of the solar_hosts record being queried.',
+      },
+      natural_language_question: {
+        type: Type.STRING,
+        description: 'Question from the solar host in English, Urdu, or Roman-Urdu.',
+      },
+    },
+    required: ['host_id', 'natural_language_question'],
+  },
+};
+
 export const AGENT_2_SYSTEM_PROMPT = `You are Volti's arbitrage planner. Given a rider's triage profile, rank candidate solar_hosts. ALWAYS exclude a grid_tied host whose feeder has an outage window starting within the next 90 minutes — a host with zero-outage guarantee (hybrid_storage) beats a cheaper grid_tied host whenever an outage is imminent. Explain your ranking in one sentence a non-technical rider can understand.`;
 
 export const AGENT_2_OUTPUT_SCHEMA = {
@@ -115,6 +135,11 @@ export const agent2Arbitrage: AgentDefinition<Agent2Input, Agent2Output> = {
       name: 'calculate_net_arbitrage_score',
       description: calculateNetArbitrageScoreDeclaration.description ?? '',
       declaration: calculateNetArbitrageScoreDeclaration,
+    },
+    {
+      name: 'query_host_ledger',
+      description: queryHostLedgerDeclaration.description ?? '',
+      declaration: queryHostLedgerDeclaration,
     },
   ],
   outputSchemaDescription:

@@ -1,15 +1,28 @@
-import { useState } from 'react';
-import { ChevronDown, ChevronUp, ArrowRight, Code2 } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp } from 'lucide-react';
 import { AGENT_DISPLAY_ORDER } from '../../lib/agents/metadata';
-import type { AgentName } from '../../lib/agents/types';
-import type { AgentExecutionLog } from '../../lib/types';
+import type {
+  AgentExecutionLog,
+  DiscoFeeder,
+  EscrowSession,
+  SolarHostWithFeeder,
+} from '../../lib/types';
+import { useVoltiPreferences } from '../contexts/VoltiPreferencesContext';
 import type { ActiveNodesMap } from '../hooks/useVoltiDispatch';
+import { JsonPayloadToggle } from './JsonPayloadToggle';
+import { MicroGridRadar } from './MicroGridRadar';
+import { TelemetryInspector } from './TelemetryInspector';
 
 interface MissionControlDrawerProps {
   isOpen: boolean;
   onToggle: () => void;
   logs: AgentExecutionLog[];
   activeNodes: ActiveNodesMap;
+  hosts: SolarHostWithFeeder[];
+  feeders: DiscoFeeder[];
+  sessions: EscrowSession[];
+  riderZone?: string | null;
+  riderRangeKm?: number | null;
+  selectedHostId?: string | null;
 }
 
 export function MissionControlDrawer({
@@ -17,26 +30,32 @@ export function MissionControlDrawer({
   onToggle,
   logs,
   activeNodes,
+  hosts,
+  feeders,
+  sessions,
+  riderZone,
+  riderRangeKm,
+  selectedHostId,
 }: MissionControlDrawerProps) {
-  const [expandedJsonNode, setExpandedJsonNode] = useState<AgentName | null>(null);
+  const { t, language } = useVoltiPreferences();
 
   return (
     <section
+      dir={language === 'ur' ? 'rtl' : 'ltr'}
       aria-label="Live Agent Mission Control and Telemetry Inspector"
       className="border-t border-[var(--volti-border)] bg-[var(--volti-surface)]"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex min-h-[52px] items-center justify-between gap-4 py-2">
+        <div className="flex min-h-[56px] items-center justify-between gap-4 py-2">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h2 className="font-display text-sm font-bold text-[var(--volti-ink)]">
-              Workspace D: Live Agent Mission Control
+              {t.wsDTitle}
             </h2>
             <span className="text-xs text-[var(--volti-ink-muted)]">
-              4-node execution stepper ·{' '}
               <span className="font-mono-tabular font-semibold text-[var(--volti-ink)]">
                 {logs.length}
               </span>{' '}
-              {logs.length === 1 ? 'log' : 'logs'} recorded
+              {t.logsRecorded}
             </span>
           </div>
 
@@ -44,9 +63,10 @@ export function MissionControlDrawer({
             type="button"
             onClick={onToggle}
             aria-expanded={isOpen}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--volti-ink)] whitespace-nowrap shrink-0 transition-colors hover:border-[var(--volti-border-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+            aria-label={isOpen ? t.collapseDrawer : t.inspectPipeline}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3.5 py-2 text-xs font-semibold text-[var(--volti-ink)] whitespace-nowrap shrink-0 transition-colors hover:border-[var(--volti-border-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
           >
-            <span>{isOpen ? 'Collapse Drawer' : 'Inspect Pipeline'}</span>
+            <span>{isOpen ? t.collapseDrawer : t.inspectPipeline}</span>
             {isOpen ? (
               <ChevronDown className="h-4 w-4" aria-hidden="true" />
             ) : (
@@ -56,8 +76,8 @@ export function MissionControlDrawer({
         </div>
 
         {isOpen && (
-          <div className="border-t border-[var(--volti-border)] py-5">
-            {/* 4-node horizontal stepper: Orchestrator -> Agent 1 -> Agent 2 -> Agent 3 */}
+          <div className="space-y-5 border-t border-[var(--volti-border)] py-5">
+            {/* Headline View: 4-Node Horizontal Stepper (Orchestrator -> Agent 1 -> Agent 2 -> Agent 3) */}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
               {AGENT_DISPLAY_ORDER.map((agent, index) => {
                 const matchingLogs = logs.filter((l) => l.agent_name === agent.name);
@@ -96,8 +116,6 @@ export function MissionControlDrawer({
                         ? 'text-[var(--volti-crimson)]'
                         : 'text-[var(--volti-ink-muted)]';
 
-                const isJsonOpen = expandedJsonNode === agent.name;
-
                 return (
                   <div key={agent.name} className="relative flex items-stretch gap-2">
                     <div className="flex flex-1 flex-col justify-between rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] p-4">
@@ -135,20 +153,10 @@ export function MissionControlDrawer({
                         </div>
 
                         {payloadToInspect !== null && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedJsonNode(isJsonOpen ? null : agent.name)
-                            }
-                            className="inline-flex min-h-[32px] w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--volti-border)] bg-[var(--volti-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--volti-ink)] hover:border-[var(--volti-emerald)]"
-                          >
-                            <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>
-                              {isJsonOpen
-                                ? 'Hide Raw JSON Payload'
-                                : 'View Raw JSON Payload'}
-                            </span>
-                          </button>
+                          <JsonPayloadToggle
+                            title={`Raw Structured Output · ${agent.name}`}
+                            payload={payloadToInspect}
+                          />
                         )}
                       </div>
                     </div>
@@ -166,91 +174,22 @@ export function MissionControlDrawer({
               })}
             </div>
 
-            {/* Raw JSON Payload Inspector when toggled on a node */}
-            {expandedJsonNode && (
-              <div className="mt-4 rounded-xl border border-[var(--volti-emerald)]/40 bg-[var(--volti-bg)] p-4">
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--volti-border)]">
-                  <span className="font-mono-tabular text-xs font-bold text-[var(--volti-emerald)]">
-                    Raw Structured Output · {expandedJsonNode}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setExpandedJsonNode(null)}
-                    className="text-xs font-semibold text-[var(--volti-ink-muted)] hover:text-[var(--volti-ink)]"
-                  >
-                    Close
-                  </button>
-                </div>
-                <pre className="mt-2 max-h-64 overflow-auto font-mono-tabular text-[11px] leading-relaxed text-[var(--volti-ink)]">
-                  {JSON.stringify(
-                    activeNodes[expandedJsonNode].rawPayload ??
-                      logs
-                        .filter((l) => l.agent_name === expandedJsonNode)
-                        .slice(-1)[0]?.decision_output ??
-                      {},
-                    null,
-                    2,
-                  )}
-                </pre>
+            {/* Upgraded Mission Control Instrument Panel: <MicroGridRadar> + <TelemetryInspector> */}
+            <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+              <div className="xl:col-span-5">
+                <MicroGridRadar
+                  hosts={hosts}
+                  feeders={feeders}
+                  sessions={sessions}
+                  logs={logs}
+                  riderZone={riderZone}
+                  riderRangeKm={riderRangeKm}
+                  selectedHostId={selectedHostId}
+                />
               </div>
-            )}
-
-            {/* Live Execution Log Feed from agent_execution_logs */}
-            <div className="mt-4 rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4">
-              {logs.length === 0 ? (
-                <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-sm font-medium text-[var(--volti-ink)]">
-                    Awaiting agent execution events from{' '}
-                    <span className="font-mono-tabular">agent_execution_logs</span>.
-                  </p>
-                  <p className="text-xs text-[var(--volti-ink-muted)]">
-                    Run a dispatch in Workspace A to stream live tool traces and measured latencies here.
-                  </p>
-                </div>
-              ) : (
-                <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
-                  {[...logs].reverse().map((entry) => {
-                    const outStatus =
-                      typeof entry.decision_output?.status === 'string'
-                        ? entry.decision_output.status
-                        : 'done';
-                    return (
-                      <div
-                        key={entry.id}
-                        className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--volti-border)] pb-2 text-xs last:border-b-0 last:pb-0"
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono-tabular font-semibold text-[var(--volti-emerald)]">
-                            Step {entry.step_order}
-                          </span>
-                          <span className="font-semibold text-[var(--volti-ink)]">
-                            {entry.agent_name}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono-tabular text-[var(--volti-ink-muted)]">
-                            {entry.tool_called}()
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span
-                            className={`font-semibold ${
-                              outStatus === 'error'
-                                ? 'text-[var(--volti-crimson)]'
-                                : outStatus === 'running'
-                                  ? 'text-[var(--volti-amber)]'
-                                  : 'text-[var(--volti-emerald)]'
-                            }`}
-                          >
-                            {outStatus}
-                          </span>
-                        </div>
-                        <span className="font-mono-tabular font-semibold text-[var(--volti-ink)]">
-                          {entry.latency_ms}ms
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              <div className="xl:col-span-7">
+                <TelemetryInspector logs={logs} />
+              </div>
             </div>
           </div>
         )}

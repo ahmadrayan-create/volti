@@ -13,8 +13,11 @@ import {
 } from './agent3_escrow_guardian';
 import { getGeminiClient } from './geminiClient';
 
+export type VoltiBriefLanguage = 'en' | 'ur' | 'roman';
+
 export interface UrduBriefAudioPayload {
   urdu_text: string;
+  language?: VoltiBriefLanguage;
   audio_base64: string | null;
   mime_type: string;
 }
@@ -112,7 +115,10 @@ function generateFourDigitPin(): string {
   return String(Math.floor(1000 + Math.random() * 9000));
 }
 
-async function synthesizeUrduBrief(promptText: string): Promise<UrduBriefAudioPayload> {
+async function synthesizeUrduBrief(
+  promptText: string,
+  language: VoltiBriefLanguage = 'ur',
+): Promise<UrduBriefAudioPayload> {
   const ai = getGeminiClient();
   const textRes = await ai.models.generateContent({
     model: 'gemini-4-hydrogen',
@@ -136,7 +142,10 @@ async function synthesizeUrduBrief(promptText: string): Promise<UrduBriefAudioPa
             {
               text: urduText,
               speechMetadata: {
-                style: 'Clear, calm, reassuring Pakistani EV dispatch assistant',
+                style:
+                  language === 'en'
+                    ? 'Clear, calm, reassuring Pakistani EV dispatch assistant speaking English'
+                    : 'Clear, calm, reassuring Pakistani EV dispatch assistant',
               },
             },
           ],
@@ -159,6 +168,7 @@ async function synthesizeUrduBrief(promptText: string): Promise<UrduBriefAudioPa
 
   return {
     urdu_text: urduText,
+    language,
     audio_base64: audioBase64,
     mime_type: 'audio/wav',
   };
@@ -171,6 +181,7 @@ export async function runAgent3LockEscrow(payload: {
   vehicle_model?: string;
   battery_chemistry?: string;
   ambient_temp_override?: number;
+  language?: VoltiBriefLanguage;
 }): Promise<LockEscrowResult> {
   const repo = getVoltiRepository();
   const logs: AgentExecutionLog[] = [];
@@ -265,15 +276,23 @@ export async function runAgent3LockEscrow(payload: {
   );
 
   const tBrief = Date.now();
+  const briefLang: VoltiBriefLanguage = payload.language ?? 'ur';
+  const langInstruction =
+    briefLang === 'en'
+      ? 'Output ONLY clear, concise English.'
+      : briefLang === 'roman'
+        ? 'Output ONLY natural Pakistani Roman-Urdu using Latin letters.'
+        : 'Output ONLY Urdu script.';
   let urduBrief: UrduBriefAudioPayload | null = null;
   try {
     urduBrief = await synthesizeUrduBrief(
-      `Write 2 concise Urdu sentences confirming escrow lock for an EV rider:
+      `Write 2 concise sentences confirming escrow lock for an EV rider:
 Host: ${host.host_name} (${host.zone_area})
 4-Digit Smart Socket PIN: ${unlockPin.split('').join(' ')}
 Energy Locked: ${allocatedKwh} kWh for Rs ${escrowTotalPkr}
 Safety Amperage Cap: ${thermal.safe_max_amps} Amps.
-Output ONLY Urdu script.`,
+${langInstruction}`,
+      briefLang,
     );
     logs.push(
       await repo.insertAgentLog({
@@ -281,9 +300,10 @@ Output ONLY Urdu script.`,
         agent_name: 'agent_3_escrow_guardian',
         step_order: 5,
         tool_called: 'generate_urdu_voice_brief',
-        input_summary: `session_id=${session.id}`,
+        input_summary: `session_id=${session.id}, language=${briefLang}`,
         decision_output: {
           status: 'done',
+          language: briefLang,
           urdu_text: urduBrief.urdu_text,
           has_audio: Boolean(urduBrief.audio_base64),
         },
@@ -486,6 +506,7 @@ export async function runAgent3HostFault(payload: {
 export async function runAgent3FeederOutage(payload: {
   session_id: string;
   delivered_kwh: number;
+  language?: VoltiBriefLanguage;
 }): Promise<FeederOutageResult> {
   const repo = getVoltiRepository();
   const logs: AgentExecutionLog[] = [];
@@ -832,12 +853,20 @@ Delivered so far: ${payload.delivered_kwh} / ${session.allocated_kwh} kWh.
     }),
   );
 
-  // Generate Urdu voice brief for the new backup host + 4-digit PIN
+  // Generate localized voice brief for the new backup host + 4-digit PIN
   const tBrief = Date.now();
+  const briefLang: VoltiBriefLanguage = payload.language ?? 'ur';
+  const langInstruction =
+    briefLang === 'en'
+      ? 'Output ONLY clear, concise English.'
+      : briefLang === 'roman'
+        ? 'Output ONLY natural Pakistani Roman-Urdu using Latin letters.'
+        : 'Output ONLY Urdu script.';
   let urduBrief: UrduBriefAudioPayload | null = null;
   try {
     urduBrief = await synthesizeUrduBrief(
-      `Write 2 urgent, reassuring Urdu sentences telling the Pakistani EV rider their grid-tied charger lost utility power, Rs ${refundedPkr.toFixed(0)} was refunded, and Volti automatically re-booked them at hybrid backup host ${chosenBackup.host_name} (${chosenBackup.zone_area}) with new 4-digit Smart Socket PIN ${newPin.split('').join(' ')}. Output ONLY Urdu script.`,
+      `Write 2 urgent, reassuring sentences telling the Pakistani EV rider their grid-tied charger lost utility power, Rs ${refundedPkr.toFixed(0)} was refunded, and Volti automatically re-booked them at hybrid backup host ${chosenBackup.host_name} (${chosenBackup.zone_area}) with new 4-digit Smart Socket PIN ${newPin.split('').join(' ')}. ${langInstruction}`,
+      briefLang,
     );
     logs.push(
       await repo.insertAgentLog({
@@ -845,9 +874,10 @@ Delivered so far: ${payload.delivered_kwh} / ${session.allocated_kwh} kWh.
         agent_name: 'agent_3_escrow_guardian',
         step_order: logs.length + 6,
         tool_called: 'generate_urdu_voice_brief',
-        input_summary: `new_session_id=${newSession.id}`,
+        input_summary: `new_session_id=${newSession.id}, language=${briefLang}`,
         decision_output: {
           status: 'done',
+          language: briefLang,
           urdu_text: urduBrief.urdu_text,
           has_audio: Boolean(urduBrief.audio_base64),
           latency_from_reroute_ms: Date.now() - tRerouteLog,

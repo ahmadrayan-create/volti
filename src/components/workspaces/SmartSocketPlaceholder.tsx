@@ -1,4 +1,5 @@
 import { RotateCcw, Zap, ShieldCheck } from 'lucide-react';
+import { useVoltiPreferences } from '../../contexts/VoltiPreferencesContext';
 import type { useSmartSocketSession } from '../../hooks/useSmartSocketSession';
 import { ChaosSimulatorButton } from '../ChaosSimulatorButton';
 import { SmartSocketCard } from '../SmartSocketCard';
@@ -12,30 +13,33 @@ export function SmartSocketWorkspace({
   socket,
   onLaunchDemoSession,
 }: SmartSocketWorkspaceProps) {
+  const { t, language } = useVoltiPreferences();
+
   return (
-    <div className="space-y-6">
+    <div dir={language === 'ur' ? 'rtl' : 'ltr'} className="space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-semibold text-[var(--volti-amber)]">
-            Workspace B · Digital Twin Hardware & Chaos Recovery
+            {t.wsBKicker}
           </p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--volti-ink)] sm:text-3xl text-balance">
-            Smart Socket Digital Twin & Chaos Simulator
+            {t.wsBTitle}
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-sm text-[var(--volti-ink-muted)]">
-            Escrow Split: 85% Host · 15% Platform
+            {t.escrowSplitTag}
           </span>
           {socket.session && (
             <button
               type="button"
               onClick={socket.resetSession}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--volti-ink)] hover:border-[var(--volti-ink)]"
+              aria-label={t.newSessionBtn}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3.5 py-2 text-xs font-semibold text-[var(--volti-ink)] hover:border-[var(--volti-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--volti-emerald)] focus-visible:ring-offset-2"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>New Session</span>
+              <span>{t.newSessionBtn}</span>
             </button>
           )}
         </div>
@@ -45,11 +49,10 @@ export function SmartSocketWorkspace({
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-6 space-y-4 lg:col-span-8">
             <h2 className="font-display text-lg font-bold text-[var(--volti-ink)]">
-              No Escrow Session Locked Yet
+              {t.noSessionTitle}
             </h2>
             <p className="text-sm text-[var(--volti-ink-muted)] leading-relaxed">
-              Run a dispatch in Workspace A and click{' '}
-              <strong className="text-[var(--volti-ink)]">Confirm & Lock Escrow</strong>, or launch a Scenario 3 digital twin session directly below to test Agent 3&apos;s conditional outage recovery.
+              {t.noSessionDesc}
             </p>
 
             <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
@@ -57,14 +60,14 @@ export function SmartSocketWorkspace({
                 type="button"
                 disabled={socket.isBusy}
                 onClick={() => onLaunchDemoSession('grid_tied')}
-                className="flex min-h-[56px] flex-col items-start justify-center rounded-xl border border-[var(--volti-amber)] bg-[var(--volti-surface-alt)] px-4 py-3 text-left transition-colors hover:border-[var(--volti-ink)] disabled:opacity-50"
+                className="flex min-h-[60px] flex-col items-start justify-center rounded-xl border border-[var(--volti-amber)] bg-[var(--volti-surface-alt)] px-4 py-3 text-start transition-colors hover:border-[var(--volti-ink)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--volti-amber)] focus-visible:ring-offset-2"
               >
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--volti-amber)]">
                   <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Scenario 3: Grid-Tied Mid-Session Outage</span>
+                  <span>{t.scenario3GridBtn}</span>
                 </span>
                 <span className="mt-1 text-xs text-[var(--volti-ink-muted)]">
-                  Locks Bosan Rd Al-Noor (grid_tied) to test autonomous reroute
+                  {t.scenario3GridSub}
                 </span>
               </button>
 
@@ -72,14 +75,14 @@ export function SmartSocketWorkspace({
                 type="button"
                 disabled={socket.isBusy}
                 onClick={() => onLaunchDemoSession('hybrid_storage')}
-                className="flex min-h-[56px] flex-col items-start justify-center rounded-xl border border-[var(--volti-emerald)] bg-[var(--volti-surface-alt)] px-4 py-3 text-left transition-colors hover:border-[var(--volti-ink)] disabled:opacity-50"
+                className="flex min-h-[60px] flex-col items-start justify-center rounded-xl border border-[var(--volti-emerald)] bg-[var(--volti-surface-alt)] px-4 py-3 text-start transition-colors hover:border-[var(--volti-ink)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--volti-emerald)] focus-visible:ring-offset-2"
               >
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--volti-emerald)]">
                   <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Hybrid Immunity Test (46°C Cap)</span>
+                  <span>{t.scenario3HybridBtn}</span>
                 </span>
                 <span className="mt-1 text-xs text-[var(--volti-ink-muted)]">
-                  Locks Solar Villa #04 (hybrid_storage) to prove outage immunity
+                  {t.scenario3HybridSub}
                 </span>
               </button>
             </div>

@@ -17,6 +17,7 @@ import {
   type SamplePhotoPreset,
   type VehicleClass,
 } from '../hooks/useVoltiDispatch';
+import { useVoltiPreferences } from '../contexts/VoltiPreferencesContext';
 
 interface RequestComposerProps {
   stage: DispatchStage;
@@ -69,6 +70,7 @@ export function RequestComposer({
   onAnalyzeVoiceOnly,
   onRunDispatch,
 }: RequestComposerProps) {
+  const { t } = useVoltiPreferences();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -199,31 +201,31 @@ export function RequestComposer({
       {/* Subtle Demo Presets Bar */}
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] px-4 py-3">
         <span className="mr-1 text-xs font-semibold text-[var(--volti-ink-muted)]">
-          Demo Presets:
+          {t.demoPresetsLabel}
         </span>
         <button
           type="button"
           disabled={isBusy}
           onClick={() => onApplyDemoPreset('standard_arbitrage')}
-          className="min-h-[36px] rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--volti-ink)] transition-colors hover:border-[var(--volti-emerald)] disabled:opacity-50"
+          className="min-h-[44px] rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--volti-ink)] transition-colors hover:border-[var(--volti-emerald)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
         >
-          1. Standard Arbitrage (16% · Gate 1 · MEPCO-F14)
+          {t.preset1Label}
         </button>
         <button
           type="button"
           disabled={isBusy}
           onClick={() => onApplyDemoPreset('extreme_heat')}
-          className="min-h-[36px] rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--volti-ink)] transition-colors hover:border-[var(--volti-amber)] disabled:opacity-50"
+          className="min-h-[44px] rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--volti-ink)] transition-colors hover:border-[var(--volti-amber)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
         >
-          2. Extreme Heat Guardrail (46°C · E-Loader · Gulgasht)
+          {t.preset2Label}
         </button>
         <button
           type="button"
           disabled={isBusy}
           onClick={onLaunchScenario3}
-          className="min-h-[36px] rounded-lg border border-[var(--volti-crimson)]/50 bg-[var(--volti-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--volti-ink)] transition-colors hover:border-[var(--volti-crimson)] disabled:opacity-50"
+          className="min-h-[44px] rounded-lg border border-[var(--volti-crimson)]/50 bg-[var(--volti-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--volti-ink)] transition-colors hover:border-[var(--volti-crimson)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
         >
-          3. Live Feeder Outage (Grid-Tied · Smart Socket)
+          {t.preset3Label}
         </button>
       </div>
 
@@ -236,10 +238,10 @@ export function RequestComposer({
               htmlFor="urdu-voice-input"
               className="font-display text-base font-bold text-[var(--volti-ink)]"
             >
-              Urdu / Roman-Urdu Voice & Intent Bar
+              {t.voiceBarLabel}
             </label>
             <span className="text-xs text-[var(--volti-ink-muted)]">
-              Ambient Multan Heat:{' '}
+              {t.ambientHeatLabel}:{' '}
               <span className="font-mono-tabular font-semibold text-[var(--volti-amber)]">
                 {ambientTempC.toFixed(0)}°C
               </span>
@@ -255,7 +257,7 @@ export function RequestComposer({
                 onAudioCaptured(null);
                 onVoiceTranscriptChange(e.target.value);
               }}
-              placeholder="Speak or type in Urdu / Roman-Urdu (e.g., Air University Multan se Bosan Road jana hai...)"
+              placeholder={t.voiceInputPlaceholder}
               className="min-h-[48px] flex-1 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-4 text-sm text-[var(--volti-ink)] placeholder:text-[var(--volti-ink-muted)] focus:border-[var(--volti-emerald)] focus:outline-none"
             />
 
@@ -264,7 +266,8 @@ export function RequestComposer({
                 type="button"
                 onClick={toggleMicRecording}
                 disabled={isBusy}
-                className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold whitespace-nowrap transition-colors ${
+                aria-label={isRecording ? t.stopMic : t.speakUrdu}
+                className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)] ${
                   isRecording
                     ? 'border-[var(--volti-crimson)] bg-[var(--volti-crimson)] text-white'
                     : 'border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] text-[var(--volti-ink)] hover:border-[var(--volti-emerald)]'
@@ -273,12 +276,12 @@ export function RequestComposer({
                 {isRecording ? (
                   <>
                     <Square className="h-4 w-4" aria-hidden="true" />
-                    <span>Stop Mic</span>
+                    <span>{t.stopMic}</span>
                   </>
                 ) : (
                   <>
                     <Mic className="h-4 w-4" aria-hidden="true" />
-                    <span>Speak Urdu</span>
+                    <span>{t.speakUrdu}</span>
                   </>
                 )}
               </button>
@@ -287,9 +290,9 @@ export function RequestComposer({
                 type="button"
                 onClick={() => onAnalyzeVoiceOnly()}
                 disabled={isBusy || !voiceTranscript.trim()}
-                className="inline-flex min-h-[48px] items-center justify-center rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-4 py-2 text-xs font-semibold text-[var(--volti-ink)] whitespace-nowrap hover:border-[var(--volti-ink)] disabled:opacity-50"
+                className="inline-flex min-h-[48px] items-center justify-center rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-4 py-2 text-xs font-semibold text-[var(--volti-ink)] whitespace-nowrap hover:border-[var(--volti-ink)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
               >
-                Parse Voice
+                {t.parseVoice}
               </button>
             </div>
           </div>
@@ -324,7 +327,7 @@ export function RequestComposer({
                   onAudioCaptured(null);
                   onVoiceTranscriptChange(presetText);
                 }}
-                className="min-h-[40px] rounded-lg border border-[var(--volti-border)] bg-[var(--volti-bg)] px-3 py-1.5 text-left text-xs font-medium text-[var(--volti-ink)] transition-colors hover:border-[var(--volti-emerald)]"
+                className="min-h-[44px] rounded-lg border border-[var(--volti-border)] bg-[var(--volti-bg)] px-3 py-1.5 text-left text-xs font-medium text-[var(--volti-ink)] transition-colors hover:border-[var(--volti-emerald)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
               >
                 “{presetText}”
               </button>
@@ -365,7 +368,7 @@ export function RequestComposer({
           <div className="space-y-4 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-display text-base font-bold text-[var(--volti-ink)]">
-                EV Instrument Cluster / Battery Photo
+                {t.photoSectionTitle}
               </h2>
 
               <div className="flex items-center gap-2">
@@ -384,19 +387,19 @@ export function RequestComposer({
                   type="button"
                   disabled={isBusy}
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--volti-ink)] hover:border-[var(--volti-ink)]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--volti-ink)] hover:border-[var(--volti-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
                 >
                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Upload / Camera</span>
+                  <span>{t.uploadCamera}</span>
                 </button>
                 <button
                   type="button"
                   disabled={isBusy}
                   onClick={onAnalyzeVisionOnly}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--volti-ink)] hover:border-[var(--volti-emerald)]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--volti-ink)] hover:border-[var(--volti-emerald)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
                 >
                   <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Scan Photo</span>
+                  <span>{t.scanPhoto}</span>
                 </button>
               </div>
             </div>
@@ -525,13 +528,13 @@ export function RequestComposer({
                 <thead>
                   <tr className="border-b border-[var(--volti-border)] bg-[var(--volti-surface-alt)] text-[var(--volti-ink-muted)]">
                     <th className="px-4 py-2.5 font-semibold">
-                      Estimated Range Remaining
+                      {t.estimatedRange}
                     </th>
                     <th className="px-4 py-2.5 font-semibold">
-                      Safe Max Amperage Cap
+                      {t.safeMaxCap}
                     </th>
                     <th className="px-4 py-2.5 font-semibold text-right">
-                      kWh Needed (to 85%)
+                      {t.kwhNeeded}
                     </th>
                   </tr>
                 </thead>
@@ -553,7 +556,7 @@ export function RequestComposer({
               </table>
               {visionResult && (
                 <div className="border-t border-[var(--volti-border)] px-4 py-2.5 text-xs text-[var(--volti-ink-muted)]">
-                  <span>Vision Confidence: </span>
+                  <span>{t.visionConfidence}: </span>
                   <span className="font-mono-tabular font-semibold text-[var(--volti-ink)]">
                     {Math.round(visionResult.confidence * 100)}%
                   </span>
@@ -569,15 +572,15 @@ export function RequestComposer({
             <div className="space-y-5">
               <div>
                 <h2 className="font-display text-base font-bold text-[var(--volti-ink)]">
-                  Vehicle Class
+                  {t.vehicleClassTitle}
                 </h2>
                 <p className="mt-1 text-xs text-[var(--volti-ink-muted)]">
-                  Calibrates battery pack capacity (kWh) and thermal charge derating.
+                  {t.vehicleClassDesc}
                 </p>
 
                 <div
                   role="group"
-                  aria-label="Vehicle class selector"
+                  aria-label={t.vehicleClassTitle}
                   className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3 lg:grid-cols-1"
                 >
                   {VEHICLE_CLASSES.map((vc) => {
@@ -588,7 +591,7 @@ export function RequestComposer({
                         type="button"
                         disabled={isBusy}
                         onClick={() => onVehicleClassChange(vc)}
-                        className={`flex min-h-[48px] items-center justify-between rounded-lg border px-4 py-2.5 text-sm font-semibold transition-colors ${
+                        className={`flex min-h-[48px] items-center justify-between rounded-lg border px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)] ${
                           active
                             ? 'border-[var(--volti-emerald)] bg-[var(--volti-emerald)]/10 text-[var(--volti-ink)]'
                             : 'border-[var(--volti-border)] bg-[var(--volti-surface-alt)] text-[var(--volti-ink-muted)] hover:text-[var(--volti-ink)]'
@@ -612,22 +615,14 @@ export function RequestComposer({
               <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 text-xs space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-[var(--volti-ink-muted)]">
-                    Pipeline State
+                    {t.pipelineStateLabel}
                   </span>
                   <span className="font-mono-tabular font-bold text-[var(--volti-ink)]">
                     {stage}
                   </span>
                 </div>
                 <p className="text-[var(--volti-ink-muted)] leading-relaxed">
-                  Runs Orchestrator (Agent 0) → Vision & Urdu Triage (Agent 1) → Grid & Tariff Arbitrage (Agent 2), saving to{' '}
-                  <span className="font-mono-tabular text-[var(--volti-ink)]">
-                    rider_requests
-                  </span>{' '}
-                  and{' '}
-                  <span className="font-mono-tabular text-[var(--volti-ink)]">
-                    agent_execution_logs
-                  </span>
-                  .
+                  {t.pipelineDesc}
                 </p>
               </div>
 
@@ -648,7 +643,7 @@ export function RequestComposer({
               type="button"
               disabled={isBusy}
               onClick={onRunDispatch}
-              className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald)] px-6 py-3 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-60"
+              className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald)] px-6 py-3 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
             >
               {isBusy ? (
                 <>
@@ -666,7 +661,7 @@ export function RequestComposer({
               ) : (
                 <>
                   <Play className="h-4 w-4" aria-hidden="true" />
-                  <span>Run Autonomous Dispatch (Agents 0 → 1 → 2)</span>
+                  <span>{t.runDispatchBtn}</span>
                 </>
               )}
             </button>

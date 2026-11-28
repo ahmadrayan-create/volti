@@ -1,4 +1,14 @@
-import { Sun, Moon, Zap, Cpu, Building2, Activity } from 'lucide-react';
+import {
+  Activity,
+  Building2,
+  Cpu,
+  Globe,
+  Monitor,
+  Moon,
+  Sun,
+  Zap,
+} from 'lucide-react';
+import { useVoltiPreferences } from '../contexts/VoltiPreferencesContext';
 
 export type WorkspaceId = 'dispatch' | 'socket' | 'hosts';
 
@@ -7,28 +17,41 @@ interface TopNavProps {
   onSelectWorkspace: (workspace: WorkspaceId) => void;
   missionControlOpen: boolean;
   onToggleMissionControl: () => void;
-  isDarkMode: boolean;
-  onToggleTheme: () => void;
 }
-
-const WORKSPACE_ITEMS: { id: WorkspaceId; label: string; shortLabel: string }[] = [
-  { id: 'dispatch', label: 'Rider Dispatch', shortLabel: 'Dispatch' },
-  { id: 'socket', label: 'Smart Socket', shortLabel: 'Socket' },
-  { id: 'hosts', label: 'Host Portal', shortLabel: 'Hosts' },
-];
 
 export function TopNav({
   activeWorkspace,
   onSelectWorkspace,
   missionControlOpen,
   onToggleMissionControl,
-  isDarkMode,
-  onToggleTheme,
 }: TopNavProps) {
+  const { themeMode, cycleThemeMode, language, cycleLanguage, t } =
+    useVoltiPreferences();
+
+  const workspaceItems: { id: WorkspaceId; label: string }[] = [
+    { id: 'dispatch', label: t.navDispatch },
+    { id: 'socket', label: t.navSocket },
+    { id: 'hosts', label: t.navHosts },
+  ];
+
+  const themeLabelText =
+    themeMode === 'obsidian'
+      ? t.themeObsidian
+      : themeMode === 'sunlight'
+        ? t.themeSunlight
+        : t.themeAuto;
+
+  const langLabelText =
+    language === 'en'
+      ? t.langEnglish
+      : language === 'ur'
+        ? t.langUrdu
+        : t.langRoman;
+
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-[var(--volti-border)] bg-[var(--volti-surface)]/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex min-h-[60px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:gap-8 lg:px-8">
           {/* Zone 1: Single-element wordmark */}
           <a
             href="#top"
@@ -36,24 +59,24 @@ export function TopNav({
               e.preventDefault();
               onSelectWorkspace('dispatch');
             }}
-            className="font-display text-xl font-extrabold tracking-tight text-[var(--volti-ink)] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+            className="inline-flex min-h-[44px] items-center font-display text-xl font-extrabold tracking-tight text-[var(--volti-ink)] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
           >
             VOLTI
           </a>
 
-          {/* Zone 2: 4 concise single-line workspace nav links */}
+          {/* Zone 2: Concise single-line workspace nav links */}
           <nav
             aria-label="Primary workspaces"
-            className="hidden md:flex items-center gap-6"
+            className="hidden md:flex items-center gap-5"
           >
-            {WORKSPACE_ITEMS.map((item) => {
+            {workspaceItems.map((item) => {
               const isActive = activeWorkspace === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => onSelectWorkspace(item.id)}
-                  className={`relative py-2 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)] ${
+                  className={`relative inline-flex min-h-[44px] items-center py-2 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)] ${
                     isActive
                       ? 'text-[var(--volti-ink)] underline decoration-2 decoration-[var(--volti-emerald)] underline-offset-8'
                       : 'text-[var(--volti-ink-muted)] hover:text-[var(--volti-ink)]'
@@ -68,39 +91,44 @@ export function TopNav({
               type="button"
               onClick={onToggleMissionControl}
               aria-expanded={missionControlOpen}
-              className={`relative py-2 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)] ${
+              className={`relative inline-flex min-h-[44px] items-center py-2 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)] ${
                 missionControlOpen
                   ? 'text-[var(--volti-emerald)] underline decoration-2 decoration-[var(--volti-emerald)] underline-offset-8'
                   : 'text-[var(--volti-ink-muted)] hover:text-[var(--volti-ink)]'
               }`}
             >
-              Mission Control
+              {t.navMissionControl}
             </button>
           </nav>
 
-          {/* Zone 3: 1 primary action (1-click Sunlight / Obsidian mode toggle) */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Persistent Language (EN / Urdu / Roman) + 3-State Theme (Obsidian / Sunlight / Auto) */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={onToggleTheme}
-              aria-label={
-                isDarkMode
-                  ? 'Switch to Sunlight High-Contrast Mode'
-                  : 'Switch to Obsidian Mission Control Mode'
-              }
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-4 py-2 text-xs font-semibold text-[var(--volti-ink)] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[var(--volti-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+              onClick={cycleLanguage}
+              aria-label={`${t.langLabel}: ${langLabelText}`}
+              title={`${t.langLabel}: ${langLabelText}`}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-3 py-2 text-xs font-bold text-[var(--volti-ink)] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[var(--volti-emerald)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
             >
-              {isDarkMode ? (
-                <>
-                  <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
-                  <span>Sunlight Mode</span>
-                </>
+              <Globe className="h-4 w-4 text-[var(--volti-emerald)] shrink-0" aria-hidden="true" />
+              <span>{langLabelText}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={cycleThemeMode}
+              aria-label={`${t.themeLabel}: ${themeLabelText}`}
+              title={`${t.themeLabel}: ${themeLabelText}`}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-3 py-2 text-xs font-bold text-[var(--volti-ink)] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[var(--volti-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+            >
+              {themeMode === 'obsidian' ? (
+                <Moon className="h-4 w-4 text-[var(--volti-emerald)] shrink-0" aria-hidden="true" />
+              ) : themeMode === 'sunlight' ? (
+                <Sun className="h-4 w-4 text-amber-500 shrink-0" aria-hidden="true" />
               ) : (
-                <>
-                  <Moon className="h-4 w-4 text-slate-800" aria-hidden="true" />
-                  <span>Obsidian Mode</span>
-                </>
+                <Monitor className="h-4 w-4 text-[var(--volti-ink)] shrink-0" aria-hidden="true" />
               )}
+              <span>{themeLabelText}</span>
             </button>
           </div>
         </div>
@@ -114,54 +142,54 @@ export function TopNav({
         <button
           type="button"
           onClick={() => onSelectWorkspace('dispatch')}
-          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap ${
+          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--volti-emerald)] ${
             activeWorkspace === 'dispatch'
               ? 'text-[var(--volti-emerald)]'
               : 'text-[var(--volti-ink-muted)]'
           }`}
         >
           <Zap className="h-5 w-5" aria-hidden="true" />
-          <span>Dispatch</span>
+          <span>{t.navDispatchShort}</span>
         </button>
 
         <button
           type="button"
           onClick={() => onSelectWorkspace('socket')}
-          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap ${
+          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--volti-emerald)] ${
             activeWorkspace === 'socket'
               ? 'text-[var(--volti-emerald)]'
               : 'text-[var(--volti-ink-muted)]'
           }`}
         >
           <Cpu className="h-5 w-5" aria-hidden="true" />
-          <span>Socket</span>
+          <span>{t.navSocketShort}</span>
         </button>
 
         <button
           type="button"
           onClick={() => onSelectWorkspace('hosts')}
-          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap ${
+          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--volti-emerald)] ${
             activeWorkspace === 'hosts'
               ? 'text-[var(--volti-emerald)]'
               : 'text-[var(--volti-ink-muted)]'
           }`}
         >
           <Building2 className="h-5 w-5" aria-hidden="true" />
-          <span>Hosts</span>
+          <span>{t.navHostsShort}</span>
         </button>
 
         <button
           type="button"
           onClick={onToggleMissionControl}
           aria-expanded={missionControlOpen}
-          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap ${
+          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--volti-emerald)] ${
             missionControlOpen
               ? 'text-[var(--volti-emerald)]'
               : 'text-[var(--volti-ink-muted)]'
           }`}
         >
           <Activity className="h-5 w-5" aria-hidden="true" />
-          <span>Control</span>
+          <span>{t.navControlShort}</span>
         </button>
       </nav>
     </>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Delete,
   Flame,
@@ -19,6 +20,7 @@ import type {
   EscrowSession,
   SolarHostWithFeeder,
 } from '../../lib/types';
+import { useVoltiPreferences } from '../contexts/VoltiPreferencesContext';
 import type { TelemetryPoint } from '../hooks/useSmartSocketSession';
 
 interface SmartSocketCardProps {
@@ -66,6 +68,7 @@ export function SmartSocketCard({
   errorMessage,
   onVerifyPin,
 }: SmartSocketCardProps) {
+  const { t, language } = useVoltiPreferences();
   const [pinInput, setPinInput] = useState('');
   const [isPlayingUrdu, setIsPlayingUrdu] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -248,9 +251,11 @@ export function SmartSocketCard({
     .join(' ');
 
   const cutoffThresholdY = mapAmpsY(safeMaxAmps);
+  const briefDir =
+    urduBrief && /[\u0600-\u06FF]/.test(urduBrief.urdu_text) ? 'rtl' : 'ltr';
 
   return (
-    <div className="space-y-5">
+    <div dir={language === 'ur' ? 'rtl' : 'ltr'} className="space-y-5">
       {/* Oversized High-Contrast Reroute PIN Card (Best Accessibility & Inclusion Moment) */}
       {rerouteResult?.outcome === 'rerouted' && rerouteResult.new_session && (
         <div
@@ -276,7 +281,7 @@ export function SmartSocketCard({
 
             <div className="flex flex-col items-center justify-center rounded-xl border-2 border-[var(--volti-ink)] bg-[var(--volti-bg)] px-6 py-4 text-center shrink-0">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--volti-ink-muted)]">
-                New Backup Socket PIN
+                {t.newBackupPinLabel}
               </span>
               <span className="mt-1 font-mono-tabular text-5xl font-extrabold tracking-[0.2em] text-[var(--volti-emerald)]">
                 {rerouteResult.new_session.unlock_pin}
@@ -360,7 +365,7 @@ export function SmartSocketCard({
         {/* Physical Relay State Indicator Chain */}
         <div className="space-y-2">
           <p className="text-xs font-semibold text-[var(--volti-ink-muted)]">
-            Physical Relay State Chain
+            {t.relayChainTitle}
           </p>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {RELAY_CHAIN.map((label) => {
@@ -381,7 +386,7 @@ export function SmartSocketCard({
               return (
                 <div
                   key={label}
-                  className={`flex min-h-[40px] items-center justify-center rounded-lg border px-2 py-2 text-center font-mono-tabular text-[11px] font-bold transition-colors ${
+                  className={`flex min-h-[44px] items-center justify-center rounded-lg border px-2 py-2 text-center font-mono-tabular text-[11px] font-bold transition-colors ${
                     lit
                       ? activeClass
                       : 'border-[var(--volti-border)] bg-[var(--volti-bg)] text-[var(--volti-ink-muted)] opacity-55'
@@ -394,7 +399,7 @@ export function SmartSocketCard({
           </div>
         </div>
 
-        {/* 4 Live Status LEDs */}
+        {/* 4 Live Status LEDs (Icon + Text + Color) */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {leds.map((led) => {
             const dotBg =
@@ -409,9 +414,16 @@ export function SmartSocketCard({
                 className="flex items-center justify-between gap-2 rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 py-2.5"
               >
                 <div className="flex items-center gap-2 min-w-0">
+                  {led.tone === 'emerald' ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
+                  ) : led.tone === 'amber' ? (
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+                  ) : (
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-red-500" aria-hidden="true" />
+                  )}
                   <span
                     aria-hidden="true"
-                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${dotBg}`}
+                    className={`sr-only h-2.5 w-2.5 shrink-0 rounded-full ${dotBg}`}
                   />
                   <span className="truncate text-xs font-semibold text-[var(--volti-ink)]">
                     {led.label}
@@ -432,23 +444,23 @@ export function SmartSocketCard({
               <div>
                 <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--volti-emerald)]">
                   <KeyRound className="h-4 w-4" aria-hidden="true" />
-                  <span>Enter 4-Digit Smart Socket PIN</span>
+                  <span>{t.enterPinTitle}</span>
                 </div>
                 <p className="mt-1 text-xs text-[var(--volti-ink-muted)]">
-                  Agent 3 issued PIN{' '}
+                  {t.pinIssuedHint}{' '}
                   <button
                     type="button"
                     onClick={() => setPinInput(session.unlock_pin)}
-                    className="font-mono-tabular font-bold text-[var(--volti-ink)] underline decoration-[var(--volti-emerald)] underline-offset-2"
+                    aria-label={`Auto-fill PIN ${session.unlock_pin}`}
+                    className="inline-flex min-h-[44px] items-center font-mono-tabular font-bold text-[var(--volti-ink)] underline decoration-[var(--volti-emerald)] underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--volti-emerald)] focus-visible:ring-offset-2"
                   >
                     {session.unlock_pin}
-                  </button>{' '}
-                  (tap code to auto-fill or dial on keypad).
+                  </button>
                 </p>
               </div>
 
               {/* 4-Digit Visual Display */}
-              <div className="grid grid-cols-4 gap-2">
+              <div dir="ltr" className="grid grid-cols-4 gap-2">
                 {[0, 1, 2, 3].map((slot) => (
                   <div
                     key={slot}
@@ -463,30 +475,38 @@ export function SmartSocketCard({
                 type="button"
                 disabled={isBusy || pinInput.length !== 4}
                 onClick={() => onVerifyPin(pinInput)}
-                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald)] px-4 py-3 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
+                aria-label={t.verifyPinBtn}
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald)] px-4 py-3 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--volti-emerald)] focus-visible:ring-offset-2"
               >
                 <Zap className="h-4 w-4" aria-hidden="true" />
-                <span>Verify PIN & Energize Socket</span>
+                <span>{t.verifyPinBtn}</span>
               </button>
             </div>
 
             {/* Large Touch Keypad */}
-            <div className="grid grid-cols-3 gap-2 md:col-span-7">
+            <div dir="ltr" className="grid grid-cols-3 gap-2 md:col-span-7">
               {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Clear', '0', 'Del'].map(
                 (key) => (
                   <button
                     key={key}
                     type="button"
                     disabled={isBusy}
+                    aria-label={
+                      key === 'Clear'
+                        ? 'Clear PIN'
+                        : key === 'Del'
+                          ? 'Delete last digit'
+                          : `Digit ${key}`
+                    }
                     onClick={() => {
                       if (key === 'Clear') setPinInput('');
                       else if (key === 'Del') setPinInput((p) => p.slice(0, -1));
                       else handleDigit(key);
                     }}
-                    className="flex min-h-[48px] items-center justify-center rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface)] font-mono-tabular text-base font-bold text-[var(--volti-ink)] transition-colors hover:border-[var(--volti-emerald)] active:scale-[0.98]"
+                    className="flex min-h-[48px] items-center justify-center rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface)] font-mono-tabular text-base font-bold text-[var(--volti-ink)] transition-colors hover:border-[var(--volti-emerald)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--volti-emerald)] focus-visible:ring-offset-2"
                   >
                     {key === 'Del' ? (
-                      <Delete className="h-4 w-4" aria-label="Backspace" />
+                      <Delete className="h-4 w-4" aria-hidden="true" />
                     ) : (
                       key
                     )}
@@ -501,27 +521,27 @@ export function SmartSocketCard({
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] p-3.5">
-              <p className="text-xs text-[var(--volti-ink-muted)]">Line Voltage</p>
+              <p className="text-xs text-[var(--volti-ink-muted)]">{t.lineVoltage}</p>
               <p className="mt-1.5 font-mono-tabular text-2xl font-bold text-[var(--volti-emerald)]">
                 {liveVoltage.toFixed(1)} V
               </p>
             </div>
             <div className="rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] p-3.5">
               <p className="text-xs text-[var(--volti-ink-muted)]">
-                Charge Current (Cap {safeMaxAmps}A)
+                {t.chargeCurrent} (Cap {safeMaxAmps}A)
               </p>
               <p className="mt-1.5 font-mono-tabular text-2xl font-bold text-[var(--volti-amber)]">
                 {liveAmps.toFixed(2)} A
               </p>
             </div>
             <div className="rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] p-3.5">
-              <p className="text-xs text-[var(--volti-ink-muted)]">Delivered Energy</p>
+              <p className="text-xs text-[var(--volti-ink-muted)]">{t.deliveredEnergy}</p>
               <p className="mt-1.5 font-mono-tabular text-2xl font-bold text-[var(--volti-ink)]">
                 {effectiveDeliveredKwh.toFixed(2)} kWh
               </p>
             </div>
             <div className="rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] p-3.5">
-              <p className="text-xs text-[var(--volti-ink-muted)]">Escrow Metered</p>
+              <p className="text-xs text-[var(--volti-ink-muted)]">{t.escrowMetered}</p>
               <p className="mt-1.5 font-mono-tabular text-2xl font-bold text-[var(--volti-ink)]">
                 Rs {accruedTotalPkr.toFixed(2)}
               </p>
@@ -532,7 +552,7 @@ export function SmartSocketCard({
           <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-[var(--volti-ink)]">
-                Live Smart Socket Telemetry (Voltage & Current)
+                {t.liveTelemetryTitle}
               </span>
               <div className="flex flex-wrap items-center gap-3 text-[11px]">
                 <span className="font-semibold text-emerald-500">— Voltage (V)</span>
@@ -638,7 +658,7 @@ export function SmartSocketCard({
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-[var(--volti-ink)]">
-                kWh Delivery Progress ({progressPct}%)
+                {t.deliveryProgress} ({progressPct}%)
               </span>
               <span className="font-mono-tabular font-bold text-[var(--volti-ink)]">
                 {effectiveDeliveredKwh.toFixed(2)} / {session.allocated_kwh.toFixed(2)} kWh
@@ -655,7 +675,7 @@ export function SmartSocketCard({
           <div className="flex flex-col gap-2 border-t border-[var(--volti-border)] pt-3 text-xs sm:flex-row sm:items-center sm:justify-between">
             <div>
               <span className="font-semibold text-[var(--volti-ink)]">
-                Total Escrow Locked:{' '}
+                {t.totalEscrowLocked}:{' '}
               </span>
               <span className="font-mono-tabular font-bold text-[var(--volti-ink)]">
                 Rs {session.escrow_total_pkr.toFixed(2)}
@@ -663,11 +683,11 @@ export function SmartSocketCard({
             </div>
             <div className="font-mono-tabular text-[var(--volti-ink-muted)]">
               <span className="font-semibold text-[var(--volti-emerald)]">
-                85% Solar Host Payout: Rs {accruedHostPkr.toFixed(2)}
+                {t.hostPayoutSplit}: Rs {accruedHostPkr.toFixed(2)}
               </span>{' '}
               (locked Rs {lockedHostPkr.toFixed(2)}) +{' '}
               <span className="font-semibold text-[var(--volti-ink)]">
-                15% Volti Platform Fee: Rs {accruedFeePkr.toFixed(2)}
+                {t.platformFeeSplit}: Rs {accruedFeePkr.toFixed(2)}
               </span>
             </div>
           </div>
@@ -682,12 +702,12 @@ export function SmartSocketCard({
             />
             <div>
               <p className="font-bold text-[var(--volti-ink)]">
-                Charging Completed & Escrow Settled
+                {t.chargingCompletedTitle}
               </p>
               <p className="mt-1 font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
-                Delivered {session.allocated_kwh.toFixed(2)} kWh · Host Payout: Rs{' '}
-                {completionResult.host_payout_pkr.toFixed(2)} (85%) · Volti Fee: Rs{' '}
-                {completionResult.platform_fee_pkr.toFixed(2)} (15%) · Total: Rs{' '}
+                Delivered {session.allocated_kwh.toFixed(2)} kWh · {t.hostPayoutSplit}: Rs{' '}
+                {completionResult.host_payout_pkr.toFixed(2)} · {t.platformFeeSplit}: Rs{' '}
+                {completionResult.platform_fee_pkr.toFixed(2)} · Total: Rs{' '}
                 {session.escrow_total_pkr.toFixed(2)}
               </p>
             </div>
@@ -703,7 +723,7 @@ export function SmartSocketCard({
             />
             <div>
               <p className="font-bold text-[var(--volti-crimson)]">
-                Session Safely Halted & Refunded
+                {t.sessionRefundedTitle}
               </p>
               <p className="mt-1 text-xs text-[var(--volti-ink)]">
                 {faultResult?.message ??
@@ -715,27 +735,33 @@ export function SmartSocketCard({
           </div>
         )}
 
-        {/* Urdu Audio Brief Display + Replay */}
+        {/* Bilingual Voice Audio Brief Display + On-Screen Transcript + Replay */}
         {urduBrief && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4">
-            <div className="space-y-1">
+          <div className="space-y-3 rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs font-semibold text-[var(--volti-ink-muted)]">
-                Agent 3 Urdu Voice Confirmation
+                {t.agent3BriefTitle}
               </p>
-              <p dir="rtl" className="text-sm font-medium text-[var(--volti-ink)]">
+              {urduBrief.audio_base64 && (
+                <button
+                  type="button"
+                  onClick={() => playAudioBrief(urduBrief)}
+                  aria-label={t.replayAudioBrief}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-4 py-2 text-xs font-semibold text-[var(--volti-ink)] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--volti-emerald)] focus-visible:ring-offset-2"
+                >
+                  <Volume2 className="h-4 w-4 text-[var(--volti-emerald)]" aria-hidden="true" />
+                  <span>{isPlayingUrdu ? t.playingAudioBrief : t.replayAudioBrief}</span>
+                </button>
+              )}
+            </div>
+            <div className="rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface)] p-3">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--volti-ink-muted)]">
+                {t.audioTranscriptLabel}
+              </p>
+              <p dir={briefDir} className="mt-1 text-sm font-medium leading-relaxed text-[var(--volti-ink)]">
                 {urduBrief.urdu_text}
               </p>
             </div>
-            {urduBrief.audio_base64 && (
-              <button
-                type="button"
-                onClick={() => playAudioBrief(urduBrief)}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-4 py-2 text-xs font-semibold text-[var(--volti-ink)] whitespace-nowrap"
-              >
-                <Volume2 className="h-4 w-4 text-[var(--volti-emerald)]" aria-hidden="true" />
-                <span>{isPlayingUrdu ? 'Playing Urdu…' : 'Replay Urdu Brief'}</span>
-              </button>
-            )}
           </div>
         )}
 

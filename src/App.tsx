@@ -6,6 +6,7 @@ import {
 import type {
   AgentExecutionLog,
   DiscoFeeder,
+  EscrowSession,
   SolarHostWithFeeder,
 } from '../lib/types';
 import { MissionControlDrawer } from './components/MissionControlDrawer';
@@ -13,18 +14,20 @@ import { TopNav, type WorkspaceId } from './components/TopNav';
 import { HostPortalPlaceholder } from './components/workspaces/HostPortalPlaceholder';
 import { RiderDispatchWorkspace } from './components/workspaces/RiderDispatchPlaceholder';
 import { SmartSocketWorkspace } from './components/workspaces/SmartSocketPlaceholder';
+import { useVoltiPreferences } from './contexts/VoltiPreferencesContext';
 import { useSmartSocketSession } from './hooks/useSmartSocketSession';
 import { useVoltiDispatch } from './hooks/useVoltiDispatch';
 
 export default function App() {
+  const { language } = useVoltiPreferences();
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>('dispatch');
   const [missionControlOpen, setMissionControlOpen] = useState<boolean>(true);
-  const [isDarkMode, setIsDarkMode] = useState<boolean>(true);
 
   const [hosts, setHosts] = useState<SolarHostWithFeeder[]>(() =>
     getMockSolarHostsWithFeeders(),
   );
   const [feeders, setFeeders] = useState<DiscoFeeder[]>(() => SEED_DISCO_FEEDERS);
+  const [sessions, setSessions] = useState<EscrowSession[]>([]);
   const [logs, setLogs] = useState<AgentExecutionLog[]>([]);
   const [storageMode, setStorageMode] = useState<
     'supabase' | 'in_memory_fallback' | 'loading'
@@ -38,7 +41,21 @@ export default function App() {
     });
   }, []);
 
-  const dispatch = useVoltiDispatch(handleLogsAppended);
+  const refreshSessions = useCallback(async () => {
+    try {
+      const res = await fetch('/api/sessions');
+      if (res.ok) {
+        const data = (await res.json()) as { sessions?: EscrowSession[] };
+        if (data.sessions) {
+          setSessions(data.sessions);
+        }
+      }
+    } catch {
+      // keep existing sessions on transient network error
+    }
+  }, []);
+
+  const dispatch = useVoltiDispatch(handleLogsAppended, language);
 
   const handleFeederUpdated = useCallback((updatedFeeder: DiscoFeeder) => {
     setFeeders((prev) =>
@@ -55,10 +72,18 @@ export default function App() {
     );
   }, []);
 
+  const handleHostUpdated = useCallback((updatedHost: SolarHostWithFeeder) => {
+    setHosts((prev) =>
+      prev.map((h) => (h.id === updatedHost.id ? updatedHost : h)),
+    );
+  }, []);
+
   const socket = useSmartSocketSession({
+    language,
     onLogsAppended: handleLogsAppended,
     onNodeStatusChange: dispatch.setNodeStatus,
     onFeederUpdated: handleFeederUpdated,
+    onSessionsRefresh: refreshSessions,
   });
 
   const handleConfirmAndLockEscrow = useCallback(
@@ -106,22 +131,14 @@ export default function App() {
   );
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (isDarkMode) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-  }, [isDarkMode]);
-
-  useEffect(() => {
     let cancelled = false;
 
     async function loadInitialData() {
       try {
-        const [hostsRes, feedersRes, logsRes] = await Promise.all([
+        const [hostsRes, feedersRes, sessionsRes, logsRes] = await Promise.all([
           fetch('/api/hosts'),
           fetch('/api/feeders'),
+          fetch('/api/sessions'),
           fetch('/api/logs'),
         ]);
 
@@ -139,6 +156,11 @@ export default function App() {
         if (feedersRes.ok) {
           const data = (await feedersRes.json()) as { feeders?: DiscoFeeder[] };
           if (data.feeders) setFeeders(data.feeders);
+        }
+
+        if (sessionsRes.ok) {
+          const data = (await sessionsRes.json()) as { sessions?: EscrowSession[] };
+          if (data.sessions) setSessions(data.sessions);
         }
 
         if (logsRes.ok) {
@@ -165,8 +187,6 @@ export default function App() {
         onSelectWorkspace={setActiveWorkspace}
         missionControlOpen={missionControlOpen}
         onToggleMissionControl={() => setMissionControlOpen((prev) => !prev)}
-        isDarkMode={isDarkMode}
-        onToggleTheme={() => setIsDarkMode((prev) => !prev)}
       />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
@@ -176,6 +196,10 @@ export default function App() {
             isLockingEscrow={socket.isBusy}
             onConfirmAndLockEscrow={handleConfirmAndLockEscrow}
             onLaunchScenario3={() => void handleLaunchDemoSession('grid_tied')}
+            hosts={hosts}
+            feeders={feeders}
+            sessions={sessions}
+            logs={logs}
           />
         )}
         {activeWorkspace === 'socket' && (
@@ -188,7 +212,11 @@ export default function App() {
           <HostPortalPlaceholder
             hosts={hosts}
             feeders={feeders}
+            sessions={sessions}
             storageMode={storageMode}
+            onHostUpdated={handleHostUpdated}
+            onLogsAppended={handleLogsAppended}
+            onNodeStatusChange={dispatch.setNodeStatus}
           />
         )}
       </main>
@@ -199,6 +227,12 @@ export default function App() {
           onToggle={() => setMissionControlOpen((prev) => !prev)}
           logs={logs}
           activeNodes={dispatch.activeNodes}
+          hosts={hosts}
+          feeders={feeders}
+          sessions={sessions}
+          riderZone={dispatch.voiceResult?.origin_zone ?? 'Gate 1'}
+          riderRangeKm={dispatch.visionResult?.range_km ?? 8.5}
+          selectedHostId={socket.host?.id ?? dispatch.arbitrageResult?.selected_host_id ?? null}
         />
       </div>
     </div>

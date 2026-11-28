@@ -7,6 +7,7 @@ import type {
 } from '../../lib/agents/orchestratorRunner';
 import type { AgentName, AgentStepStatus } from '../../lib/agents/types';
 import type { AgentExecutionLog, RiderRequest } from '../../lib/types';
+import type { VoltiLanguage } from '../i18n/translations';
 
 export type DispatchStage =
   | 'idle'
@@ -96,7 +97,10 @@ async function imageUrlToBase64(url: string): Promise<{ base64: string; mimeType
   });
 }
 
-export function useVoltiDispatch(onLogsAppended: (newLogs: AgentExecutionLog[]) => void) {
+export function useVoltiDispatch(
+  onLogsAppended: (newLogs: AgentExecutionLog[]) => void,
+  language: VoltiLanguage = 'ur',
+) {
   const [stage, setStage] = useState<DispatchStage>('idle');
   const [failedStage, setFailedStage] = useState<DispatchStage | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -438,6 +442,7 @@ export function useVoltiDispatch(onLogsAppended: (newLogs: AgentExecutionLog[]) 
             payload: {
               selected_host: winnerHost,
               kwh_needed: visionOut.result.kwh_needed_to_85,
+              language,
             },
           });
           setUrduBrief(briefOut.result);
@@ -458,6 +463,7 @@ export function useVoltiDispatch(onLogsAppended: (newLogs: AgentExecutionLog[]) 
     ambientTempC,
     callOrchestrator,
     getActiveImagePayload,
+    language,
     recordedAudio,
     scenarioClockIso,
     vehicleClass,

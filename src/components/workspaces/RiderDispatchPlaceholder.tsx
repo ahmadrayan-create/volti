@@ -1,6 +1,12 @@
 import type { DispatchStage, ActiveNodesMap } from '../../hooks/useVoltiDispatch';
 import { useVoltiDispatch } from '../../hooks/useVoltiDispatch';
-import type { AgentExecutionLog } from '../../../lib/types';
+import type {
+  AgentExecutionLog,
+  DiscoFeeder,
+  EscrowSession,
+  SolarHostWithFeeder,
+} from '../../../lib/types';
+import { useVoltiPreferences } from '../../contexts/VoltiPreferencesContext';
 import { HostRecommendationCard } from '../HostRecommendationCard';
 import { RequestComposer } from '../RequestComposer';
 
@@ -9,6 +15,10 @@ interface RiderDispatchWorkspaceProps {
   isLockingEscrow: boolean;
   onConfirmAndLockEscrow: (hostId: string) => void;
   onLaunchScenario3: () => void;
+  hosts: SolarHostWithFeeder[];
+  feeders: DiscoFeeder[];
+  sessions: EscrowSession[];
+  logs: AgentExecutionLog[];
 }
 
 export function RiderDispatchWorkspace({
@@ -16,21 +26,25 @@ export function RiderDispatchWorkspace({
   isLockingEscrow,
   onConfirmAndLockEscrow,
   onLaunchScenario3,
+  hosts,
+  feeders,
+  sessions,
+  logs,
 }: RiderDispatchWorkspaceProps) {
+  const { t, language } = useVoltiPreferences();
+
   return (
-    <div className="space-y-6">
+    <div dir={language === 'ur' ? 'rtl' : 'ltr'} className="space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-semibold text-[var(--volti-emerald)]">
-            Workspace A · Perception & Arbitrage Intake
+            {t.wsAKicker}
           </p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--volti-ink)] sm:text-3xl text-balance">
-            Rider Dispatch & Voice/Vision Intake
+            {t.wsATitle}
           </h1>
         </div>
-        <p className="text-sm text-[var(--volti-ink-muted)]">
-          Air University Multan Campus Pilot · Zero-Hardware Telemetry
-        </p>
+        <p className="text-sm text-[var(--volti-ink-muted)]">{t.wsASubtitle}</p>
       </div>
 
       <RequestComposer
@@ -64,6 +78,12 @@ export function RiderDispatchWorkspace({
           kwhNeeded={dispatch.visionResult?.kwh_needed_to_85 ?? 1.8}
           isLockingEscrow={isLockingEscrow}
           onConfirmAndLockEscrow={onConfirmAndLockEscrow}
+          hosts={hosts}
+          feeders={feeders}
+          sessions={sessions}
+          logs={logs}
+          riderZone={dispatch.voiceResult?.origin_zone ?? dispatch.riderRequest?.origin_zone}
+          riderRangeKm={dispatch.visionResult?.range_km ?? null}
         />
       )}
     </div>

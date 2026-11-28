@@ -301,3 +301,20 @@ export function updateMockFeederStatus(
   };
   return mockStore.disco_feeders[idx];
 }
+
+export function updateMockSolarHost(
+  hostId: string,
+  patch: Partial<Pick<SolarHost, 'is_available' | 'price_per_kwh_pkr'>>,
+): SolarHostWithFeeder | null {
+  const idx = mockStore.solar_hosts.findIndex((h) => h.id === hostId);
+  if (idx === -1) return null;
+  mockStore.solar_hosts[idx] = {
+    ...mockStore.solar_hosts[idx],
+    ...patch,
+  };
+  const updated = mockStore.solar_hosts[idx];
+  const feeder = mockStore.disco_feeders.find(
+    (f) => f.feeder_code === updated.feeder_code,
+  );
+  return { ...updated, feeder };
+}

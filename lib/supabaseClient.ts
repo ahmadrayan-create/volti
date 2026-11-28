@@ -7,6 +7,7 @@ import {
   mockStore,
   updateMockEscrowSession,
   updateMockFeederStatus,
+  updateMockSolarHost,
 } from './mockData';
 import type {
   AgentExecutionLog,
@@ -53,6 +54,10 @@ export interface VoltiDataRepository {
   ): Promise<DiscoFeeder | null>;
   listSolarHosts(): Promise<SolarHostWithFeeder[]>;
   getSolarHostById(hostId: string): Promise<SolarHostWithFeeder | null>;
+  updateSolarHost(
+    hostId: string,
+    patch: Partial<Pick<SolarHost, 'is_available' | 'price_per_kwh_pkr'>>,
+  ): Promise<SolarHostWithFeeder | null>;
   listRiderRequests(): Promise<RiderRequest[]>;
   insertRiderRequest(
     req: Omit<RiderRequest, 'id' | 'created_at'>,
@@ -94,6 +99,9 @@ export function getVoltiRepository(): VoltiDataRepository {
         return (
           getMockSolarHostsWithFeeders().find((h) => h.id === hostId) ?? null
         );
+      },
+      async updateSolarHost(hostId, patch) {
+        return updateMockSolarHost(hostId, patch);
       },
       async listRiderRequests() {
         return [...mockStore.rider_requests];
@@ -174,6 +182,19 @@ export function getVoltiRepository(): VoltiDataRepository {
         .from('solar_hosts')
         .select('*')
         .eq('id', hostId)
+        .maybeSingle();
+      if (error) throw error;
+      if (!host) return null;
+      const typedHost = host as SolarHost;
+      const feeder = await this.getFeederByCode(typedHost.feeder_code);
+      return { ...typedHost, feeder: feeder ?? undefined };
+    },
+    async updateSolarHost(hostId, patch) {
+      const { data: host, error } = await supabase
+        .from('solar_hosts')
+        .update(patch)
+        .eq('id', hostId)
+        .select('*')
         .maybeSingle();
       if (error) throw error;
       if (!host) return null;
