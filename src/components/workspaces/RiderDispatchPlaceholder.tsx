@@ -62,12 +62,20 @@ export function RiderDispatchWorkspace({
         onAudioCaptured={dispatch.setRecordedAudio}
         ambientTempC={dispatch.ambientTempC}
         visionResult={dispatch.visionResult}
+        lowConfidenceVision={dispatch.lowConfidenceVision}
+        manualSocPct={dispatch.manualSocPct}
+        onManualSocChange={dispatch.setManualSocPct}
+        onApplyManualSocAndDispatch={(soc) =>
+          void dispatch.runDispatch({ manualSocOverride: soc })
+        }
         voiceResult={dispatch.voiceResult}
+        voiceFallbackToast={dispatch.voiceFallbackToast}
+        onDismissVoiceToast={() => dispatch.setVoiceFallbackToast(null)}
         onApplyDemoPreset={dispatch.applyDemoPreset}
         onLaunchScenario3={onLaunchScenario3}
         onAnalyzeVisionOnly={dispatch.analyzeVisionOnly}
         onAnalyzeVoiceOnly={dispatch.analyzeVoiceOnly}
-        onRunDispatch={dispatch.runDispatch}
+        onRunDispatch={() => void dispatch.runDispatch()}
       />
 
       {dispatch.arbitrageResult && (
@@ -75,7 +83,7 @@ export function RiderDispatchWorkspace({
           arbitrageResult={dispatch.arbitrageResult}
           urduBrief={dispatch.urduBrief}
           briefError={dispatch.briefError}
-          kwhNeeded={dispatch.visionResult?.kwh_needed_to_85 ?? 1.8}
+          kwhNeeded={dispatch.visionResult?.kwh_needed_to_85 ?? 1.85}
           isLockingEscrow={isLockingEscrow}
           onConfirmAndLockEscrow={onConfirmAndLockEscrow}
           hosts={hosts}

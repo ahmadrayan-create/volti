@@ -1,79 +1,60 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * VOLTI Dual-Theme Design System
+ * - Default (.dark): Obsidian Mission Control
+ * - Light (:root): Sunlight High-Contrast (tested for 45C Pakistani outdoor readability)
+ */
 :root {
-  --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
-  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-
-  /* Sunlight High-Contrast Mode (Light) */
-  --volti-bg: #ffffff;
+  --volti-bg: #f8fafc;
   --volti-surface: #ffffff;
   --volti-surface-alt: #f1f5f9;
-  --volti-border: #94a3b8;
-  --volti-border-strong: #475569;
-  --volti-ink: #020617;
-  --volti-ink-muted: #334155;
-
-  /* Semantic Grid & Safety Tokens */
+  --volti-ink: #0f172a;
+  --volti-ink-muted: #475569;
+  --volti-border: #cbd5e1;
+  --volti-border-strong: #94a3b8;
   --volti-emerald: #047857;
   --volti-amber: #b45309;
   --volti-crimson: #b91c1c;
+  color-scheme: light;
 }
 
 .dark {
-  /* Obsidian Mission Control (Dark) */
-  --volti-bg: #090d12;
-  --volti-surface: #111722;
-  --volti-surface-alt: #161f2e;
-  --volti-border: #1e293b;
-  --volti-border-strong: #334155;
+  --volti-bg: #090e1a;
+  --volti-surface: #111827;
+  --volti-surface-alt: #1a2335;
   --volti-ink: #f8fafc;
   --volti-ink-muted: #94a3b8;
-
-  /* Semantic Grid & Safety Tokens */
+  --volti-border: #1e293b;
+  --volti-border-strong: #334155;
   --volti-emerald: #10b981;
   --volti-amber: #f59e0b;
   --volti-crimson: #ef4444;
+  color-scheme: dark;
 }
 
 @layer base {
-  html {
-    font-family: var(--font-sans);
+  html,
+  body {
     background-color: var(--volti-bg);
     color: var(--volti-ink);
+    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
 
-  h1,
-  h2,
-  h3,
-  .font-display {
-    font-family: var(--font-display);
-  }
-
-  .font-mono-tabular {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
+  [dir='rtl'] {
+    font-family: 'Noto Nastaliq Urdu', 'DM Sans', system-ui, sans-serif;
   }
 }
 
-/* Global tabular-nums enforcement for all live numeric readouts (kWh, PKR, V, A, °C) */
-.tabular-nums,
-[data-numeric='true'] {
+.font-display {
+  font-family: 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif;
+}
+
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-}
-
-.dark body {
-  letter-spacing: 0.005em;
-}
-
-/* Sunlight High-Contrast oversized touch target aid */
-.sunlight-mode button,
-.sunlight-mode select,
-.sunlight-mode input {
-  min-height: 44px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -83,5 +64,18 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  header,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
   }
 }

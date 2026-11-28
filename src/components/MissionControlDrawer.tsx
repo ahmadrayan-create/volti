@@ -77,15 +77,11 @@ export function MissionControlDrawer({
 
         {isOpen && (
           <div className="space-y-5 border-t border-[var(--volti-border)] py-5">
-            {/* Headline View: 4-Node Horizontal Stepper (Orchestrator -> Agent 1 -> Agent 2 -> Agent 3) */}
+            {/* 4-Node Horizontal Stepper (Orchestrator -> Agent 1 -> Agent 2 -> Agent 3) */}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
               {AGENT_DISPLAY_ORDER.map((agent, index) => {
                 const matchingLogs = logs.filter((l) => l.agent_name === agent.name);
-                const latestDoneLog = [...matchingLogs]
-                  .reverse()
-                  .find((l) => l.latency_ms > 0);
-                const latestLog = latestDoneLog ?? matchingLogs[matchingLogs.length - 1];
-
+                const latestLog = matchingLogs[matchingLogs.length - 1];
                 const nodeState = activeNodes[agent.name];
                 const effectiveStatus =
                   nodeState.status !== 'idle'
@@ -93,21 +89,8 @@ export function MissionControlDrawer({
                     : latestLog
                       ? 'done'
                       : 'idle';
-                const effectiveLatency =
-                  nodeState.latency_ms ?? (latestLog ? latestLog.latency_ms : null);
-                const payloadToInspect =
-                  nodeState.rawPayload ?? latestLog?.decision_output ?? null;
 
-                const statusLabel =
-                  effectiveStatus === 'running'
-                    ? 'Running'
-                    : effectiveStatus === 'done'
-                      ? 'Done'
-                      : effectiveStatus === 'error'
-                        ? 'Error'
-                        : 'Idle';
-
-                const statusColor =
+                const statusBadgeColor =
                   effectiveStatus === 'running'
                     ? 'text-[var(--volti-amber)]'
                     : effectiveStatus === 'done'
@@ -117,66 +100,54 @@ export function MissionControlDrawer({
                         : 'text-[var(--volti-ink-muted)]';
 
                 return (
-                  <div key={agent.name} className="relative flex items-stretch gap-2">
-                    <div className="flex flex-1 flex-col justify-between rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] p-4">
-                      <div>
-                        <div className="flex items-center justify-between gap-2 text-xs text-[var(--volti-ink-muted)]">
-                          <span className="font-mono-tabular font-semibold">
-                            Node {index}
-                          </span>
-                          <span className={`font-semibold ${statusColor}`}>
-                            {statusLabel}
-                          </span>
-                        </div>
-
-                        <p className="mt-1.5 font-display text-sm font-bold text-[var(--volti-ink)]">
-                          {agent.displayName}
-                        </p>
-                        <p className="mt-0.5 text-xs text-[var(--volti-ink-muted)]">
-                          {agent.layer}
-                        </p>
-
-                        <div className="mt-3 border-t border-[var(--volti-border)] pt-2.5 text-xs text-[var(--volti-ink-muted)]">
-                          <span>Tools: </span>
-                          <span className="font-mono-tabular text-[var(--volti-ink)]">
-                            {agent.tools.join(', ')}
-                          </span>
-                        </div>
+                  <div
+                    key={agent.name}
+                    className="relative flex flex-col justify-between rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-2.5"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`text-[11px] font-bold uppercase ${statusBadgeColor}`}>
+                          {effectiveStatus}
+                        </span>
+                        <span className="font-mono-tabular text-[11px] text-[var(--volti-ink-muted)]">
+                          {nodeState.latency_ms ?? latestLog?.latency_ms ?? '—'} ms
+                        </span>
                       </div>
+                      <h3 className="font-display text-xs font-bold text-[var(--volti-ink)]">
+                        {agent.title}
+                      </h3>
+                      <p className="text-[11px] leading-snug text-[var(--volti-ink-muted)]">
+                        {latestLog?.reasoning_summary ?? agent.role}
+                      </p>
+                    </div>
 
-                      <div className="mt-3 space-y-2 border-t border-[var(--volti-border)] pt-2.5">
-                        <div className="flex items-center justify-between text-xs text-[var(--volti-ink-muted)]">
-                          <span>Latency</span>
-                          <span className="font-mono-tabular font-semibold text-[var(--volti-ink)]">
-                            {effectiveLatency !== null ? `${effectiveLatency}ms` : '-- ms'}
-                          </span>
-                        </div>
-
-                        {payloadToInspect !== null && (
-                          <JsonPayloadToggle
-                            title={`Raw Structured Output · ${agent.name}`}
-                            payload={payloadToInspect}
-                          />
-                        )}
-                      </div>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="font-mono-tabular text-[11px] text-[var(--volti-ink-muted)]">
+                        {matchingLogs.length} calls
+                      </span>
+                      {(nodeState.rawPayload || latestLog?.decision_output) && (
+                        <JsonPayloadToggle
+                          payload={nodeState.rawPayload ?? latestLog?.decision_output}
+                        />
+                      )}
                     </div>
 
                     {index < AGENT_DISPLAY_ORDER.length - 1 && (
-                      <div
+                      <ArrowRight
+                        className="hidden md:block absolute -right-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--volti-ink-muted)] bg-[var(--volti-surface)] rounded-full"
                         aria-hidden="true"
-                        className="hidden items-center justify-center text-[var(--volti-ink-muted)] md:flex"
-                      >
-                        <ArrowRight className="h-4 w-4" />
-                      </div>
+                      />
                     )}
                   </div>
                 );
               })}
             </div>
 
-            {/* Upgraded Mission Control Instrument Panel: <MicroGridRadar> + <TelemetryInspector> */}
-            <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-              <div className="xl:col-span-5">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+              <div className="lg:col-span-6">
+                <TelemetryInspector logs={logs} />
+              </div>
+              <div className="lg:col-span-6">
                 <MicroGridRadar
                   hosts={hosts}
                   feeders={feeders}
@@ -186,9 +157,6 @@ export function MissionControlDrawer({
                   riderRangeKm={riderRangeKm}
                   selectedHostId={selectedHostId}
                 />
-              </div>
-              <div className="xl:col-span-7">
-                <TelemetryInspector logs={logs} />
               </div>
             </div>
           </div>

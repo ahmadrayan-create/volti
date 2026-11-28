@@ -1,13 +1,10 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
-  appendMockAgentLog,
-  appendMockEscrowSession,
-  appendMockRiderRequest,
-  getMockSolarHostsWithFeeders,
-  mockStore,
-  updateMockEscrowSession,
-  updateMockFeederStatus,
-  updateMockSolarHost,
+  SEED_AGENT_LOGS,
+  SEED_DISCO_FEEDERS,
+  SEED_ESCROW_SESSIONS,
+  SEED_RIDER_REQUESTS,
+  SEED_SOLAR_HOSTS,
 } from './mockData';
 import type {
   AgentExecutionLog,
@@ -17,265 +14,401 @@ import type {
   RiderRequest,
   SolarHost,
   SolarHostWithFeeder,
-  VoltiDatabase,
 } from './types';
 
-function readEnv(key: string): string | undefined {
-  if (typeof process !== 'undefined' && process.env) {
-    return process.env[key];
-  }
-  const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-  return metaEnv?.[key];
-}
-
-const supabaseUrl = readEnv('SUPABASE_URL') ?? readEnv('VITE_SUPABASE_URL') ?? '';
-const supabaseAnonKey = readEnv('SUPABASE_ANON_KEY') ?? readEnv('VITE_SUPABASE_ANON_KEY') ?? '';
-
-export const isSupabaseConfigured = Boolean(
-  supabaseUrl &&
-    supabaseAnonKey &&
-    !supabaseUrl.includes('MY_SUPABASE') &&
-    !supabaseAnonKey.includes('MY_SUPABASE'),
-);
-
-export const supabase: SupabaseClient<VoltiDatabase> | null = isSupabaseConfigured
-  ? createClient<VoltiDatabase>(supabaseUrl, supabaseAnonKey, {
-      auth: { persistSession: false },
-    })
-  : null;
-
-export interface VoltiDataRepository {
+export interface VoltiRepository {
   mode: 'supabase' | 'in_memory_fallback';
-  listFeeders(): Promise<DiscoFeeder[]>;
-  getFeederByCode(feederCode: string): Promise<DiscoFeeder | null>;
-  updateFeederStatus(
-    feederCode: string,
-    status: FeederStatus,
-  ): Promise<DiscoFeeder | null>;
-  listSolarHosts(): Promise<SolarHostWithFeeder[]>;
-  getSolarHostById(hostId: string): Promise<SolarHostWithFeeder | null>;
-  updateSolarHost(
+  listSolarHosts: () => Promise<SolarHostWithFeeder[]>;
+  updateSolarHost: (
     hostId: string,
     patch: Partial<Pick<SolarHost, 'is_available' | 'price_per_kwh_pkr'>>,
-  ): Promise<SolarHostWithFeeder | null>;
-  listRiderRequests(): Promise<RiderRequest[]>;
-  insertRiderRequest(
+  ) => Promise<SolarHostWithFeeder | null>;
+  listFeeders: () => Promise<DiscoFeeder[]>;
+  updateFeederStatus: (
+    feederCode: string,
+    status: FeederStatus,
+  ) => Promise<DiscoFeeder | null>;
+  listRiderRequests: () => Promise<RiderRequest[]>;
+  insertRiderRequest: (
     req: Omit<RiderRequest, 'id' | 'created_at'>,
-  ): Promise<RiderRequest>;
-  listEscrowSessions(): Promise<EscrowSession[]>;
-  getEscrowSessionById(id: string): Promise<EscrowSession | null>;
-  insertEscrowSession(
-    session: Omit<EscrowSession, 'id' | 'created_at'>,
-  ): Promise<EscrowSession>;
-  updateEscrowSession(
+  ) => Promise<RiderRequest>;
+  listEscrowSessions: () => Promise<EscrowSession[]>;
+  getEscrowSessionById: (id: string) => Promise<EscrowSession | null>;
+  insertEscrowSession: (
+    sess: Omit<EscrowSession, 'id' | 'created_at' | 'updated_at'>,
+  ) => Promise<EscrowSession>;
+  updateEscrowSession: (
     id: string,
-    patch: Partial<EscrowSession>,
-  ): Promise<EscrowSession | null>;
-  listAgentLogs(sessionId?: string): Promise<AgentExecutionLog[]>;
-  insertAgentLog(
+    patch: Partial<
+      Pick<EscrowSession, 'status' | 'delivered_kwh' | 'reroute_reason'>
+    >,
+  ) => Promise<EscrowSession | null>;
+  listAgentLogs: (sessionId?: string) => Promise<AgentExecutionLog[]>;
+  insertAgentLog: (
     log: Omit<AgentExecutionLog, 'id' | 'created_at'>,
-  ): Promise<AgentExecutionLog>;
+  ) => Promise<AgentExecutionLog>;
 }
 
-export function getVoltiRepository(): VoltiDataRepository {
-  if (!supabase) {
+const mockStore = {
+  solar_hosts: SEED_SOLAR_HOSTS.map((h) => ({ ...h })),
+  disco_feeders: SEED_DISCO_FEEDERS.map((f) => ({ ...f })),
+  rider_requests: SEED_RIDER_REQUESTS.map((r) => ({ ...r })),
+  escrow_sessions: SEED_ESCROW_SESSIONS.map((s) => ({ ...s })),
+  agent_execution_logs: SEED_AGENT_LOGS.map((l) => ({ ...l })),
+};
+
+let runtimeFallbackActive = false;
+let fallbackReason: string | null = null;
+let cachedSupabase: SupabaseClient | null = null;
+
+function getSupabase(): SupabaseClient | null {
+  const url = process.env.SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_ANON_KEY?.trim();
+  if (!url || !key) return null;
+  if (!cachedSupabase) {
+    cachedSupabase = createClient(url, key, {
+      auth: { persistSession: false },
+    });
+  }
+  return cachedSupabase;
+}
+
+export function getRepositoryStatus(): {
+  mode: 'supabase' | 'in_memory_fallback';
+  fallback_active: boolean;
+  fallback_reason: string | null;
+} {
+  const hasSupa = Boolean(
+    process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_ANON_KEY?.trim(),
+  );
+  if (!hasSupa) {
     return {
       mode: 'in_memory_fallback',
-      async listFeeders() {
-        return mockStore.disco_feeders;
-      },
-      async getFeederByCode(feederCode) {
-        return (
-          mockStore.disco_feeders.find((f) => f.feeder_code === feederCode) ?? null
-        );
-      },
-      async updateFeederStatus(feederCode, status) {
-        return updateMockFeederStatus(feederCode, status);
-      },
-      async listSolarHosts() {
-        return getMockSolarHostsWithFeeders();
-      },
-      async getSolarHostById(hostId) {
-        return (
-          getMockSolarHostsWithFeeders().find((h) => h.id === hostId) ?? null
-        );
-      },
-      async updateSolarHost(hostId, patch) {
-        return updateMockSolarHost(hostId, patch);
-      },
-      async listRiderRequests() {
-        return [...mockStore.rider_requests];
-      },
-      async insertRiderRequest(req) {
-        return appendMockRiderRequest(req);
-      },
-      async listEscrowSessions() {
-        return [...mockStore.escrow_sessions];
-      },
-      async getEscrowSessionById(id) {
-        return mockStore.escrow_sessions.find((s) => s.id === id) ?? null;
-      },
-      async insertEscrowSession(session) {
-        return appendMockEscrowSession(session);
-      },
-      async updateEscrowSession(id, patch) {
-        return updateMockEscrowSession(id, patch);
-      },
-      async listAgentLogs(sessionId?: string) {
-        if (!sessionId) return [...mockStore.agent_execution_logs];
-        return mockStore.agent_execution_logs.filter((l) => l.session_id === sessionId);
-      },
-      async insertAgentLog(log) {
-        return appendMockAgentLog(log);
-      },
+      fallback_active: true,
+      fallback_reason: 'SUPABASE_URL / SUPABASE_ANON_KEY not set — using local store.',
     };
   }
+  return {
+    mode: runtimeFallbackActive ? 'in_memory_fallback' : 'supabase',
+    fallback_active: runtimeFallbackActive,
+    fallback_reason: fallbackReason,
+  };
+}
+
+async function withRetryAndFallback<T>(
+  opName: string,
+  supaFn: () => Promise<T>,
+  fallbackFn: () => Promise<T> | T,
+): Promise<T> {
+  const client = getSupabase();
+  if (!client || runtimeFallbackActive) {
+    return fallbackFn();
+  }
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await supaFn();
+    } catch (err) {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 180));
+        continue;
+      }
+      runtimeFallbackActive = true;
+      fallbackReason = `${opName} failed (${err instanceof Error ? err.message : 'network error'}); switched to local fallback.`;
+      return fallbackFn();
+    }
+  }
+  return fallbackFn();
+}
+
+function attachFeeders(
+  hosts: SolarHost[],
+  feeders: DiscoFeeder[],
+): SolarHostWithFeeder[] {
+  const map = new Map(feeders.map((f) => [f.feeder_code, f]));
+  return hosts.map((h) => ({ ...h, feeder: map.get(h.feeder_code) ?? null }));
+}
+
+export function getVoltiRepository(): VoltiRepository {
+  const status = getRepositoryStatus();
 
   return {
-    mode: 'supabase',
-    async listFeeders() {
-      const { data, error } = await supabase
-        .from('disco_feeders')
-        .select('*')
-        .order('feeder_code', { ascending: true });
-      if (error) throw error;
-      return (data ?? []) as DiscoFeeder[];
-    },
-    async getFeederByCode(feederCode) {
-      const { data, error } = await supabase
-        .from('disco_feeders')
-        .select('*')
-        .eq('feeder_code', feederCode)
-        .maybeSingle();
-      if (error) throw error;
-      return (data as DiscoFeeder | null) ?? null;
-    },
-    async updateFeederStatus(feederCode, status) {
-      const { data, error } = await supabase
-        .from('disco_feeders')
-        .update({ current_status: status })
-        .eq('feeder_code', feederCode)
-        .select('*')
-        .maybeSingle();
-      if (error) throw error;
-      return (data as DiscoFeeder | null) ?? null;
-    },
-    async listSolarHosts() {
-      const [{ data: hosts, error: hostsErr }, { data: feeders, error: feedersErr }] =
-        await Promise.all([
-          supabase.from('solar_hosts').select('*').order('city', { ascending: true }),
-          supabase.from('disco_feeders').select('*'),
-        ]);
-      if (hostsErr) throw hostsErr;
-      if (feedersErr) throw feedersErr;
+    mode: status.mode,
 
-      const feederMap = new Map(
-        ((feeders ?? []) as DiscoFeeder[]).map((f) => [f.feeder_code, f]),
+    async listSolarHosts() {
+      return withRetryAndFallback(
+        'listSolarHosts',
+        async () => {
+          const client = getSupabase()!;
+          const [{ data: hosts, error: hErr }, { data: feeders, error: fErr }] =
+            await Promise.all([
+              client.from('solar_hosts').select('*').order('host_name'),
+              client.from('disco_feeders').select('*'),
+            ]);
+          if (hErr) throw hErr;
+          if (fErr) throw fErr;
+          return attachFeeders(
+            (hosts ?? []) as SolarHost[],
+            (feeders ?? []) as DiscoFeeder[],
+          );
+        },
+        () => attachFeeders(mockStore.solar_hosts, mockStore.disco_feeders),
       );
-      return ((hosts ?? []) as SolarHost[]).map((host) => ({
-        ...host,
-        feeder: feederMap.get(host.feeder_code),
-      }));
     },
-    async getSolarHostById(hostId) {
-      const { data: host, error } = await supabase
-        .from('solar_hosts')
-        .select('*')
-        .eq('id', hostId)
-        .maybeSingle();
-      if (error) throw error;
-      if (!host) return null;
-      const typedHost = host as SolarHost;
-      const feeder = await this.getFeederByCode(typedHost.feeder_code);
-      return { ...typedHost, feeder: feeder ?? undefined };
-    },
+
     async updateSolarHost(hostId, patch) {
-      const { data: host, error } = await supabase
-        .from('solar_hosts')
-        .update(patch)
-        .eq('id', hostId)
-        .select('*')
-        .maybeSingle();
-      if (error) throw error;
-      if (!host) return null;
-      const typedHost = host as SolarHost;
-      const feeder = await this.getFeederByCode(typedHost.feeder_code);
-      return { ...typedHost, feeder: feeder ?? undefined };
+      return withRetryAndFallback(
+        'updateSolarHost',
+        async () => {
+          const client = getSupabase()!;
+          const { data, error } = await client
+            .from('solar_hosts')
+            .update(patch)
+            .eq('id', hostId)
+            .select()
+            .single();
+          if (error) throw error;
+          const feeders = await this.listFeeders();
+          return attachFeeders([data as SolarHost], feeders)[0] ?? null;
+        },
+        () => {
+          const idx = mockStore.solar_hosts.findIndex((h) => h.id === hostId);
+          if (idx === -1) return null;
+          mockStore.solar_hosts[idx] = { ...mockStore.solar_hosts[idx], ...patch };
+          return (
+            attachFeeders([mockStore.solar_hosts[idx]], mockStore.disco_feeders)[0] ??
+            null
+          );
+        },
+      );
     },
+
+    async listFeeders() {
+      return withRetryAndFallback(
+        'listFeeders',
+        async () => {
+          const client = getSupabase()!;
+          const { data, error } = await client
+            .from('disco_feeders')
+            .select('*')
+            .order('feeder_code');
+          if (error) throw error;
+          return (data ?? []) as DiscoFeeder[];
+        },
+        () => mockStore.disco_feeders.map((f) => ({ ...f })),
+      );
+    },
+
+    async updateFeederStatus(feederCode, current_status) {
+      const now = new Date().toISOString();
+      return withRetryAndFallback(
+        'updateFeederStatus',
+        async () => {
+          const client = getSupabase()!;
+          const { data, error } = await client
+            .from('disco_feeders')
+            .update({ current_status, updated_at: now })
+            .eq('feeder_code', feederCode)
+            .select()
+            .single();
+          if (error) throw error;
+          return data as DiscoFeeder;
+        },
+        () => {
+          const idx = mockStore.disco_feeders.findIndex(
+            (f) => f.feeder_code === feederCode,
+          );
+          if (idx === -1) return null;
+          mockStore.disco_feeders[idx] = {
+            ...mockStore.disco_feeders[idx],
+            current_status,
+            updated_at: now,
+          };
+          return { ...mockStore.disco_feeders[idx] };
+        },
+      );
+    },
+
     async listRiderRequests() {
-      const { data, error } = await supabase
-        .from('rider_requests')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as RiderRequest[];
+      return withRetryAndFallback(
+        'listRiderRequests',
+        async () => {
+          const client = getSupabase()!;
+          const { data, error } = await client
+            .from('rider_requests')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(50);
+          if (error) throw error;
+          return (data ?? []) as RiderRequest[];
+        },
+        () => [...mockStore.rider_requests],
+      );
     },
+
     async insertRiderRequest(req) {
-      const { data, error } = await supabase
-        .from('rider_requests')
-        .insert(req)
-        .select('*')
-        .single();
-      if (error) throw error;
-      return data as RiderRequest;
+      const record: RiderRequest = {
+        id: crypto.randomUUID(),
+        created_at: new Date().toISOString(),
+        ...req,
+      };
+      return withRetryAndFallback(
+        'insertRiderRequest',
+        async () => {
+          const client = getSupabase()!;
+          const { data, error } = await client
+            .from('rider_requests')
+            .insert(record)
+            .select()
+            .single();
+          if (error) throw error;
+          return data as RiderRequest;
+        },
+        () => {
+          mockStore.rider_requests.unshift(record);
+          return { ...record };
+        },
+      );
     },
+
     async listEscrowSessions() {
-      const { data, error } = await supabase
-        .from('escrow_sessions')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as EscrowSession[];
+      return withRetryAndFallback(
+        'listEscrowSessions',
+        async () => {
+          const client = getSupabase()!;
+          const { data, error } = await client
+            .from('escrow_sessions')
+            .select('*')
+            .order('created_at', { ascending: true })
+            .limit(100);
+          if (error) throw error;
+          return (data ?? []) as EscrowSession[];
+        },
+        () => [...mockStore.escrow_sessions],
+      );
     },
+
     async getEscrowSessionById(id) {
-      const { data, error } = await supabase
-        .from('escrow_sessions')
-        .select('*')
-        .eq('id', id)
-        .maybeSingle();
-      if (error) throw error;
-      return (data as EscrowSession | null) ?? null;
+      return withRetryAndFallback(
+        'getEscrowSessionById',
+        async () => {
+          const client = getSupabase()!;
+          const { data, error } = await client
+            .from('escrow_sessions')
+            .select('*')
+            .eq('id', id)
+            .maybeSingle();
+          if (error) throw error;
+          return (data as EscrowSession | null) ?? null;
+        },
+        () => mockStore.escrow_sessions.find((s) => s.id === id) ?? null,
+      );
     },
-    async insertEscrowSession(session) {
-      const { data, error } = await supabase
-        .from('escrow_sessions')
-        .insert(session)
-        .select('*')
-        .single();
-      if (error) throw error;
-      return data as EscrowSession;
+
+    async insertEscrowSession(sess) {
+      const now = new Date().toISOString();
+      const record: EscrowSession = {
+        id: crypto.randomUUID(),
+        created_at: now,
+        updated_at: now,
+        ...sess,
+      };
+      return withRetryAndFallback(
+        'insertEscrowSession',
+        async () => {
+          const client = getSupabase()!;
+          const { data, error } = await client
+            .from('escrow_sessions')
+            .insert(record)
+            .select()
+            .single();
+          if (error) throw error;
+          return data as EscrowSession;
+        },
+        () => {
+          mockStore.escrow_sessions.push(record);
+          return { ...record };
+        },
+      );
     },
+
     async updateEscrowSession(id, patch) {
-      const { data, error } = await supabase
-        .from('escrow_sessions')
-        .update(patch)
-        .eq('id', id)
-        .select('*')
-        .maybeSingle();
-      if (error) throw error;
-      return (data as EscrowSession | null) ?? null;
+      const now = new Date().toISOString();
+      return withRetryAndFallback(
+        'updateEscrowSession',
+        async () => {
+          const client = getSupabase()!;
+          const { data, error } = await client
+            .from('escrow_sessions')
+            .update({ ...patch, updated_at: now })
+            .eq('id', id)
+            .select()
+            .single();
+          if (error) throw error;
+          return data as EscrowSession;
+        },
+        () => {
+          const idx = mockStore.escrow_sessions.findIndex((s) => s.id === id);
+          if (idx === -1) return null;
+          mockStore.escrow_sessions[idx] = {
+            ...mockStore.escrow_sessions[idx],
+            ...patch,
+            updated_at: now,
+          };
+          return { ...mockStore.escrow_sessions[idx] };
+        },
+      );
     },
-    async listAgentLogs(sessionId?: string) {
-      let query = supabase
-        .from('agent_execution_logs')
-        .select('*')
-        .order('step_order', { ascending: true })
-        .order('created_at', { ascending: true });
-      if (sessionId) {
-        query = query.eq('session_id', sessionId);
-      }
-      const { data, error } = await query;
-      if (error) throw error;
-      return (data ?? []) as AgentExecutionLog[];
+
+    async listAgentLogs(sessionId) {
+      return withRetryAndFallback(
+        'listAgentLogs',
+        async () => {
+          const client = getSupabase()!;
+          let q = client
+            .from('agent_execution_logs')
+            .select('*')
+            .order('created_at', { ascending: true })
+            .limit(200);
+          if (sessionId) {
+            q = q.eq('session_id', sessionId);
+          }
+          const { data, error } = await q;
+          if (error) throw error;
+          return (data ?? []) as AgentExecutionLog[];
+        },
+        () =>
+          sessionId
+            ? mockStore.agent_execution_logs.filter(
+                (l) => l.session_id === sessionId,
+              )
+            : [...mockStore.agent_execution_logs],
+      );
     },
+
     async insertAgentLog(log) {
-      const { data, error } = await supabase
-        .from('agent_execution_logs')
-        .insert(log)
-        .select('*')
-        .single();
-      if (error) throw error;
-      return data as AgentExecutionLog;
+      const record: AgentExecutionLog = {
+        id: crypto.randomUUID(),
+        created_at: new Date().toISOString(),
+        ...log,
+      };
+      return withRetryAndFallback(
+        'insertAgentLog',
+        async () => {
+          const client = getSupabase()!;
+          const { data, error } = await client
+            .from('agent_execution_logs')
+            .insert(record)
+            .select()
+            .single();
+          if (error) throw error;
+          return data as AgentExecutionLog;
+        },
+        () => {
+          mockStore.agent_execution_logs.push(record);
+          return { ...record };
+        },
+      );
     },
   };
 }

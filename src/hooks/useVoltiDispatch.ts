@@ -31,19 +31,19 @@ export const SAMPLE_PHOTO_PRESETS: SamplePhotoPreset[] = [
   {
     id: 'ebike_critical',
     label: '16% Critical E-Bike',
-    imageUrl: '/src/assets/images/sample_ebike_critical_1795868067532.jpg',
+    imageUrl: '/src/assets/images/sample_ebike_critical_1795870088990.jpg',
     defaultVehicle: 'E-Bike',
   },
   {
     id: 'eloader_heat',
     label: '34% E-Loader in 45°C Heat',
-    imageUrl: '/src/assets/images/sample_eloader_heat_1795868066470.jpg',
+    imageUrl: '/src/assets/images/sample_eloader_heat_1795870089577.jpg',
     defaultVehicle: 'E-Rickshaw-Loader',
   },
   {
     id: 'swollen_battery',
     label: 'Swollen Battery Warning',
-    imageUrl: '/src/assets/images/sample_swollen_battery_1795868066660.jpg',
+    imageUrl: '/src/assets/images/sample_swollen_battery_1795870089779.jpg',
     defaultVehicle: 'E-Bike',
   },
 ];
@@ -127,7 +127,10 @@ export function useVoltiDispatch(
   );
 
   const [visionResult, setVisionResult] = useState<VisionToolResult | null>(null);
+  const [lowConfidenceVision, setLowConfidenceVision] = useState<boolean>(false);
+  const [manualSocPct, setManualSocPct] = useState<number>(18);
   const [voiceResult, setVoiceResult] = useState<VoiceToolResult | null>(null);
+  const [voiceFallbackToast, setVoiceFallbackToast] = useState<string | null>(null);
   const [riderRequest, setRiderRequest] = useState<RiderRequest | null>(null);
   const [arbitrageResult, setArbitrageResult] = useState<ArbitrageRouteResult | null>(
     null,
@@ -135,6 +138,67 @@ export function useVoltiDispatch(
   const [urduBrief, setUrduBrief] = useState<UrduBriefResult | null>(null);
   const [briefError, setBriefError] = useState<string | null>(null);
   const [activeNodes, setActiveNodes] = useState<ActiveNodesMap>(INITIAL_NODES);
+
+  const buildManualVisionResult = useCallback(
+    (soc: number): VisionToolResult => {
+      const clampedSoc = Math.max(1, Math.min(100, Math.round(soc)));
+      const packKwh =
+        vehicleClass === 'Compact EV'
+          ? 14.0
+          : vehicleClass === 'E-Rickshaw-Loader'
+            ? 4.8
+            : 2.2;
+      const fullRange =
+        vehicleClass === 'Compact EV'
+          ? 140
+          : vehicleClass === 'E-Rickshaw-Loader'
+            ? 85
+            : 65;
+      const range_km = Number(((clampedSoc / 100) * fullRange).toFixed(1));
+      const safe_max_amps = ambientTempC >= 42 ? 10 : 16;
+      const targetSoc = Math.max(clampedSoc, 85);
+      const kwh_needed_to_85 = Number(
+        Math.max(0.35, ((targetSoc - clampedSoc) / 100) * packKwh).toFixed(2),
+      );
+      return {
+        soc_pct: clampedSoc,
+        battery_chemistry:
+          vehicleClass === 'E-Rickshaw-Loader' ? 'lead_acid' : 'lithium_ion',
+        connector_type: vehicleClass === 'Compact EV' ? 'type2' : '3pin_15a',
+        swelling_detected: false,
+        heat_risk: ambientTempC >= 45 ? 'high' : 'moderate',
+        confidence: 1.0,
+        vision_notes: `Manual SoC slider fallback (${clampedSoc}%) confirmed by rider.`,
+        range_km,
+        safe_max_amps,
+        kwh_needed_to_85,
+      };
+    },
+    [ambientTempC, vehicleClass],
+  );
+
+  const buildFallbackVoiceResult = useCallback((rawText: string): VoiceToolResult => {
+    const clean = rawText.trim() || URDU_VOICE_PRESETS[0];
+    const lower = clean.toLowerCase();
+    const origin_zone = lower.includes('gulgasht')
+      ? 'Gulgasht'
+      : lower.includes('buch')
+        ? 'Buch Villas'
+        : 'Air University Multan';
+    const destination_zone = lower.includes('bosan')
+      ? 'Bosan Road'
+      : lower.includes('gulgasht')
+        ? 'Gulgasht'
+        : 'Multan Campus';
+    return {
+      origin_zone,
+      destination_zone,
+      urgency_phrase: 'Fallback preset intent',
+      urgency_level: 'critical',
+      language_detected: /[\u0600-\u06FF]/.test(clean) ? 'urdu' : 'roman_urdu',
+      raw_urdu_transcript: clean,
+    };
+  }, []);
 
   const callOrchestrator = useCallback(
     async <T,>(req: {
@@ -206,6 +270,7 @@ export function useVoltiDispatch(
     setUploadedMimeType('image/jpeg');
     setVehicleClass(preset.defaultVehicle);
     setVisionResult(null);
+    setLowConfidenceVision(false);
   }, []);
 
   const setUploadedFile = useCallback((file: File) => {
@@ -217,6 +282,7 @@ export function useVoltiDispatch(
       setUploadedImageDataUrl(dataUrl);
       setUploadedMimeType(file.type || 'image/jpeg');
       setVisionResult(null);
+      setLowConfidenceVision(false);
     };
     reader.readAsDataURL(file);
   }, []);
@@ -227,7 +293,9 @@ export function useVoltiDispatch(
       setFailedStage(null);
       setStage('idle');
       setVisionResult(null);
+      setLowConfidenceVision(false);
       setVoiceResult(null);
+      setVoiceFallbackToast(null);
       setRiderRequest(null);
       setArbitrageResult(null);
       setUrduBrief(null);
@@ -265,6 +333,7 @@ export function useVoltiDispatch(
   const analyzeVisionOnly = useCallback(async () => {
     setErrorMessage(null);
     setFailedStage(null);
+    setLowConfidenceVision(false);
     setStage('vision_processing');
     try {
       await callOrchestrator({
@@ -286,18 +355,51 @@ export function useVoltiDispatch(
         },
       });
       setVisionResult(visionOut.result);
+      if (visionOut.result.confidence < 0.5) {
+        setManualSocPct(Math.max(5, Math.min(95, Math.round(visionOut.result.soc_pct || 18))));
+        setLowConfidenceVision(true);
+      }
       setStage('idle');
     } catch (err) {
+      setLowConfidenceVision(true);
+      setVisionResult(buildManualVisionResult(manualSocPct));
       setFailedStage('vision_processing');
-      setErrorMessage(err instanceof Error ? err.message : 'Vision scan failed');
-      setStage('error');
+      setErrorMessage(
+        err instanceof Error
+          ? `${err.message} — use the manual SoC slider below to continue.`
+          : 'Vision scan failed — use the manual SoC slider below to continue.',
+      );
+      setStage('idle');
     }
-  }, [ambientTempC, callOrchestrator, getActiveImagePayload, vehicleClass]);
+  }, [
+    ambientTempC,
+    buildManualVisionResult,
+    callOrchestrator,
+    getActiveImagePayload,
+    manualSocPct,
+    vehicleClass,
+  ]);
+
+  const applyManualSocFallback = useCallback(
+    (socValue?: number) => {
+      const target = socValue ?? manualSocPct;
+      setManualSocPct(target);
+      const manualVision = buildManualVisionResult(target);
+      setVisionResult(manualVision);
+      setLowConfidenceVision(false);
+      setErrorMessage(null);
+      setFailedStage(null);
+      setStage('idle');
+      return manualVision;
+    },
+    [buildManualVisionResult, manualSocPct],
+  );
 
   const analyzeVoiceOnly = useCallback(
     async (audioOverride?: { base64: string; mimeType: string }) => {
       setErrorMessage(null);
       setFailedStage(null);
+      setVoiceFallbackToast(null);
       setStage('voice_processing');
       try {
         const audio = audioOverride ?? recordedAudio;
@@ -315,160 +417,223 @@ export function useVoltiDispatch(
         setVoiceResult(voiceOut.result);
         setVoiceTranscript(voiceOut.result.raw_urdu_transcript);
         setStage('idle');
+      } catch {
+        const presetText = voiceTranscript.trim() || URDU_VOICE_PRESETS[0];
+        setVoiceTranscript(presetText);
+        setVoiceResult(buildFallbackVoiceResult(presetText));
+        setVoiceFallbackToast(
+          'Voice transcription unavailable — automatically fell back to Urdu preset chip.',
+        );
+        setStage('idle');
+      }
+    },
+    [
+      buildFallbackVoiceResult,
+      callOrchestrator,
+      recordedAudio,
+      visionResult?.soc_pct,
+      voiceTranscript,
+    ],
+  );
+
+  const runDispatch = useCallback(
+    async (options?: { manualSocOverride?: number }) => {
+      setErrorMessage(null);
+      setFailedStage(null);
+      setVoiceFallbackToast(null);
+      setRiderRequest(null);
+      setArbitrageResult(null);
+      setUrduBrief(null);
+      setBriefError(null);
+      setActiveNodes(INITIAL_NODES);
+
+      let currentStage: DispatchStage = 'vision_processing';
+      try {
+        await callOrchestrator({
+          agent_name: 'agent_0_orchestrator',
+          action: 'init',
+          step_order: 0,
+          payload: {
+            vehicle_model: vehicleClass,
+            origin_zone: voiceTranscript,
+          },
+        });
+
+        currentStage = 'vision_processing';
+        setStage('vision_processing');
+        let resolvedVision: VisionToolResult;
+
+        if (typeof options?.manualSocOverride === 'number') {
+          resolvedVision = buildManualVisionResult(options.manualSocOverride);
+          setLowConfidenceVision(false);
+          setVisionResult(resolvedVision);
+        } else {
+          try {
+            const img = await getActiveImagePayload();
+            const visionOut = await callOrchestrator<VisionToolResult>({
+              agent_name: 'agent_1_vision_voice',
+              action: 'vision',
+              step_order: 1,
+              payload: {
+                image_base64: img.base64,
+                mime_type: img.mimeType,
+                vehicle_model: vehicleClass,
+                ambient_temp_c: ambientTempC,
+              },
+            });
+            resolvedVision = visionOut.result;
+            setVisionResult(resolvedVision);
+
+            if (resolvedVision.confidence < 0.5) {
+              setManualSocPct(
+                Math.max(5, Math.min(95, Math.round(resolvedVision.soc_pct || 18))),
+              );
+              setLowConfidenceVision(true);
+              setStage('idle');
+              return;
+            }
+          } catch {
+            setLowConfidenceVision(true);
+            setManualSocPct(18);
+            const fallbackVision = buildManualVisionResult(18);
+            setVisionResult(fallbackVision);
+            setStage('idle');
+            return;
+          }
+        }
+
+        currentStage = 'voice_processing';
+        setStage('voice_processing');
+        let resolvedVoice: VoiceToolResult;
+        try {
+          const voiceOut = await callOrchestrator<VoiceToolResult>({
+            agent_name: 'agent_1_vision_voice',
+            action: 'voice',
+            step_order: 1,
+            payload: {
+              audio_or_text: voiceTranscript,
+              audio_base64: recordedAudio?.base64,
+              audio_mime_type: recordedAudio?.mimeType,
+              detected_soc_pct: resolvedVision.soc_pct,
+            },
+          });
+          resolvedVoice = voiceOut.result;
+          setVoiceResult(resolvedVoice);
+          setVoiceTranscript(resolvedVoice.raw_urdu_transcript);
+        } catch {
+          const presetText = voiceTranscript.trim() || URDU_VOICE_PRESETS[0];
+          resolvedVoice = buildFallbackVoiceResult(presetText);
+          setVoiceTranscript(presetText);
+          setVoiceResult(resolvedVoice);
+          setVoiceFallbackToast(
+            'Voice transcription failed — fell back to Urdu preset chip automatically.',
+          );
+        }
+
+        currentStage = 'triage_complete';
+        setStage('triage_complete');
+        const triageProfile = {
+          rider_name: 'Multan EV Rider',
+          vehicle_model: vehicleClass,
+          battery_chemistry: resolvedVision.battery_chemistry,
+          detected_soc_pct: resolvedVision.soc_pct,
+          urgency_level:
+            resolvedVision.soc_pct <= 20 || resolvedVision.swelling_detected
+              ? ('critical' as const)
+              : resolvedVoice.urgency_level,
+          origin_zone: resolvedVoice.origin_zone,
+          destination_zone: resolvedVoice.destination_zone,
+          raw_urdu_transcript: resolvedVoice.raw_urdu_transcript,
+          vision_notes: resolvedVision.swelling_detected
+            ? `SAFETY WARNING: Swelling/thermal anomaly detected. ${resolvedVision.vision_notes}`
+            : resolvedVision.vision_notes,
+        };
+
+        let savedRequest: RiderRequest | null = null;
+        try {
+          const reqRes = await fetch('/api/requests', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(triageProfile),
+          });
+          const reqJson = (await reqRes.json()) as {
+            request?: RiderRequest;
+            error?: string;
+          };
+          if (reqRes.ok && reqJson.request) {
+            savedRequest = reqJson.request;
+          }
+        } catch {
+          // fallback below
+        }
+        setRiderRequest(
+          savedRequest ?? {
+            id: `local-req-${Date.now()}`,
+            created_at: new Date().toISOString(),
+            ...triageProfile,
+          },
+        );
+
+        currentStage = 'arbitrage_processing';
+        setStage('arbitrage_processing');
+        const arbOut = await callOrchestrator<ArbitrageRouteResult>({
+          agent_name: 'agent_2_arbitrage',
+          action: 'arbitrage',
+          step_order: 2,
+          payload: {
+            triage_profile: triageProfile,
+            connector_type: resolvedVision.connector_type,
+            current_timestamp: scenarioClockIso,
+            ambient_temp_c: ambientTempC,
+          },
+        });
+        setArbitrageResult(arbOut.result);
+
+        const winnerHost =
+          arbOut.result.ranked_hosts.find(
+            (h) => h.host_id === arbOut.result.selected_host_id,
+          ) ?? arbOut.result.ranked_hosts[0];
+
+        if (winnerHost) {
+          try {
+            const briefOut = await callOrchestrator<UrduBriefResult>({
+              agent_name: 'agent_3_escrow_guardian',
+              action: 'draft_brief',
+              step_order: 3,
+              payload: {
+                selected_host: winnerHost,
+                kwh_needed: resolvedVision.kwh_needed_to_85,
+                language,
+              },
+            });
+            setUrduBrief(briefOut.result);
+          } catch (ttsErr) {
+            setBriefError(
+              ttsErr instanceof Error ? ttsErr.message : 'Voice TTS generation unavailable',
+            );
+          }
+        }
+
+        setStage('recommendation_ready');
       } catch (err) {
-        setFailedStage('voice_processing');
-        setErrorMessage(err instanceof Error ? err.message : 'Voice intent parsing failed');
+        setFailedStage(currentStage);
+        setErrorMessage(err instanceof Error ? err.message : 'Dispatch pipeline failed');
         setStage('error');
       }
     },
-    [callOrchestrator, recordedAudio, visionResult?.soc_pct, voiceTranscript],
+    [
+      ambientTempC,
+      buildFallbackVoiceResult,
+      buildManualVisionResult,
+      callOrchestrator,
+      getActiveImagePayload,
+      language,
+      recordedAudio,
+      scenarioClockIso,
+      vehicleClass,
+      voiceTranscript,
+    ],
   );
-
-  const runDispatch = useCallback(async () => {
-    setErrorMessage(null);
-    setFailedStage(null);
-    setRiderRequest(null);
-    setArbitrageResult(null);
-    setUrduBrief(null);
-    setBriefError(null);
-    setActiveNodes(INITIAL_NODES);
-
-    let currentStage: DispatchStage = 'vision_processing';
-    try {
-      // Node 0: Orchestrator initialization
-      await callOrchestrator({
-        agent_name: 'agent_0_orchestrator',
-        action: 'init',
-        step_order: 0,
-        payload: {
-          vehicle_model: vehicleClass,
-          origin_zone: voiceTranscript,
-        },
-      });
-
-      // Node 1A: Vision triage (parse_dashboard_vision + estimate_remaining_range)
-      currentStage = 'vision_processing';
-      setStage('vision_processing');
-      const img = await getActiveImagePayload();
-      const visionOut = await callOrchestrator<VisionToolResult>({
-        agent_name: 'agent_1_vision_voice',
-        action: 'vision',
-        step_order: 1,
-        payload: {
-          image_base64: img.base64,
-          mime_type: img.mimeType,
-          vehicle_model: vehicleClass,
-          ambient_temp_c: ambientTempC,
-        },
-      });
-      setVisionResult(visionOut.result);
-
-      // Node 1B: Urdu / Roman-Urdu voice intent (transcribe_urdu_intent)
-      currentStage = 'voice_processing';
-      setStage('voice_processing');
-      const voiceOut = await callOrchestrator<VoiceToolResult>({
-        agent_name: 'agent_1_vision_voice',
-        action: 'voice',
-        step_order: 1,
-        payload: {
-          audio_or_text: voiceTranscript,
-          audio_base64: recordedAudio?.base64,
-          audio_mime_type: recordedAudio?.mimeType,
-          detected_soc_pct: visionOut.result.soc_pct,
-        },
-      });
-      setVoiceResult(voiceOut.result);
-      setVoiceTranscript(voiceOut.result.raw_urdu_transcript);
-
-      // Persist combined triage into rider_requests
-      currentStage = 'triage_complete';
-      setStage('triage_complete');
-      const triageProfile = {
-        rider_name: 'Multan EV Rider',
-        vehicle_model: vehicleClass,
-        battery_chemistry: visionOut.result.battery_chemistry,
-        detected_soc_pct: visionOut.result.soc_pct,
-        urgency_level:
-          visionOut.result.soc_pct <= 20 || visionOut.result.swelling_detected
-            ? ('critical' as const)
-            : voiceOut.result.urgency_level,
-        origin_zone: voiceOut.result.origin_zone,
-        destination_zone: voiceOut.result.destination_zone,
-        raw_urdu_transcript: voiceOut.result.raw_urdu_transcript,
-        vision_notes: visionOut.result.swelling_detected
-          ? `SAFETY WARNING: Swelling/thermal anomaly detected. ${visionOut.result.vision_notes}`
-          : visionOut.result.vision_notes,
-      };
-
-      const reqRes = await fetch('/api/requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(triageProfile),
-      });
-      const reqJson = (await reqRes.json()) as { request?: RiderRequest; error?: string };
-      if (!reqRes.ok || !reqJson.request) {
-        throw new Error(reqJson.error || 'Failed to save rider_requests row');
-      }
-      setRiderRequest(reqJson.request);
-
-      // Node 2: Arbitrage Planner (query_nearby_solar_hosts -> check_disco_feeder_schedule -> calculate_net_arbitrage_score)
-      currentStage = 'arbitrage_processing';
-      setStage('arbitrage_processing');
-      const arbOut = await callOrchestrator<ArbitrageRouteResult>({
-        agent_name: 'agent_2_arbitrage',
-        action: 'arbitrage',
-        step_order: 2,
-        payload: {
-          triage_profile: triageProfile,
-          connector_type: visionOut.result.connector_type,
-          current_timestamp: scenarioClockIso,
-          ambient_temp_c: ambientTempC,
-        },
-      });
-      setArbitrageResult(arbOut.result);
-
-      // Node 3 (Draft Urdu Voice Brief via Orchestrator -> generate_urdu_voice_brief)
-      const winnerHost =
-        arbOut.result.ranked_hosts.find(
-          (h) => h.host_id === arbOut.result.selected_host_id,
-        ) ?? arbOut.result.ranked_hosts[0];
-
-      if (winnerHost) {
-        try {
-          const briefOut = await callOrchestrator<UrduBriefResult>({
-            agent_name: 'agent_3_escrow_guardian',
-            action: 'draft_brief',
-            step_order: 3,
-            payload: {
-              selected_host: winnerHost,
-              kwh_needed: visionOut.result.kwh_needed_to_85,
-              language,
-            },
-          });
-          setUrduBrief(briefOut.result);
-        } catch (ttsErr) {
-          setBriefError(
-            ttsErr instanceof Error ? ttsErr.message : 'Urdu TTS generation unavailable',
-          );
-        }
-      }
-
-      setStage('recommendation_ready');
-    } catch (err) {
-      setFailedStage(currentStage);
-      setErrorMessage(err instanceof Error ? err.message : 'Dispatch pipeline failed');
-      setStage('error');
-    }
-  }, [
-    ambientTempC,
-    callOrchestrator,
-    getActiveImagePayload,
-    language,
-    recordedAudio,
-    scenarioClockIso,
-    vehicleClass,
-    voiceTranscript,
-  ]);
 
   const setNodeStatus = useCallback(
     (
@@ -504,7 +669,13 @@ export function useVoltiDispatch(
     ambientTempC,
     setAmbientTempC,
     visionResult,
+    lowConfidenceVision,
+    manualSocPct,
+    setManualSocPct,
+    applyManualSocFallback,
     voiceResult,
+    voiceFallbackToast,
+    setVoiceFallbackToast,
     riderRequest,
     arbitrageResult,
     urduBrief,

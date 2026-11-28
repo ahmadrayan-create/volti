@@ -1,6 +1,11 @@
 {
-  "name": "VOLTI",
-  "description": "Your roof powers their ride. Autonomous Solar-to-EV Energy & Micro-Grid Broker Agent for Pakistan's 2/3-wheeler EVs and solar households.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "name": "VOLTI — Solar-to-EV Micro-Grid Broker",
+  "description": "Autonomous Solar-to-EV Energy & Micro-Grid Broker for Pakistan (DevFest Pakistan 2026 Buildathon). Built by Ahmad Rayan Qasim, Air University Multan Campus.",
+  "requestFramePermissions": [
+    "microphone",
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

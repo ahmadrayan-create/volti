@@ -26,6 +26,7 @@ interface HostPortalProps {
   feeders: DiscoFeeder[];
   sessions: EscrowSession[];
   storageMode: 'supabase' | 'in_memory_fallback' | 'loading';
+  preferredHostId?: string | null;
   onHostUpdated: (updatedHost: SolarHostWithFeeder) => void;
   onLogsAppended: (newLogs: AgentExecutionLog[]) => void;
   onNodeStatusChange: (
@@ -53,13 +54,14 @@ export function HostPortal({
   feeders,
   sessions,
   storageMode,
+  preferredHostId,
   onHostUpdated,
   onLogsAppended,
   onNodeStatusChange,
 }: HostPortalProps) {
   const { t, language } = useVoltiPreferences();
   const [selectedHostId, setSelectedHostId] = useState<string>(
-    () => hosts[0]?.id ?? '11111111-1111-4111-8111-111111111101',
+    () => preferredHostId ?? hosts[0]?.id ?? '11111111-1111-4111-8111-111111111101',
   );
   const [isSavingOutlet, setIsSavingOutlet] = useState(false);
   const [outletError, setOutletError] = useState<string | null>(null);
@@ -69,6 +71,12 @@ export function HostPortal({
   const [isQueryingLedger, setIsQueryingLedger] = useState(false);
   const [ledgerResult, setLedgerResult] = useState<HostLedgerQueryResult | null>(null);
   const [ledgerError, setLedgerError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (preferredHostId && hosts.some((h) => h.id === preferredHostId)) {
+      setSelectedHostId(preferredHostId);
+    }
+  }, [hosts, preferredHostId]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -82,7 +90,6 @@ export function HostPortal({
     [hosts, selectedHostId],
   );
 
-  // Keep live draft tariff responsive on every keystroke/drag while syncing to server
   const [draftRate, setDraftRate] = useState<number>(
     selectedHost?.price_per_kwh_pkr ?? 24,
   );
@@ -209,11 +216,10 @@ export function HostPortal({
   }, [selectedHost, sessions]);
 
   const completedHostSessions = useMemo(
-    () => hostSessions.filter((s) => s.status === 'completed'),
+    () => hostSessions.filter((s) => s.status === 'completed' || s.status === 'active'),
     [hostSessions],
   );
 
-  // Cumulative "Rs Earned Above NEPRA Rate": sum of (rate - 8.13) * delivered_kwh across completed sessions
   const cumulativeEarnedAboveNepra = useMemo(() => {
     return completedHostSessions.reduce((acc, s) => {
       const kwh = s.delivered_kwh > 0 ? s.delivered_kwh : s.allocated_kwh;
@@ -222,7 +228,6 @@ export function HostPortal({
     }, 0);
   }, [completedHostSessions, selectedHost?.price_per_kwh_pkr]);
 
-  // Breaker safety checks passed: sessions where no 'refunded' due to host/earthing fault occurred
   const breakerChecksPassed = useMemo(() => {
     return hostSessions.filter(
       (s) =>
@@ -233,7 +238,13 @@ export function HostPortal({
     ).length;
   }, [hostSessions]);
 
-  if (!selectedHost) return null;
+  if (!selectedHost) {
+    return (
+      <section className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-6 text-sm text-[var(--volti-ink-muted)]">
+        No solar hosts loaded yet.
+      </section>
+    );
+  }
 
   const isHybrid = selectedHost.inverter_type === 'hybrid_storage';
   const pctMoreThanNepra = Math.round(
@@ -242,7 +253,6 @@ export function HostPortal({
 
   return (
     <div dir={language === 'ur' ? 'rtl' : 'ltr'} className="space-y-6">
-      {/* Header + Host Identity Switcher */}
       <div className="flex flex-col gap-4 border-b border-[var(--volti-border)] pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-xs font-semibold text-[var(--volti-emerald)]">
@@ -257,13 +267,12 @@ export function HostPortal({
               {storageMode === 'supabase'
                 ? 'Supabase Postgres'
                 : storageMode === 'in_memory_fallback'
-                  ? 'In-Memory Seed'
+                  ? 'Local Fallback Store'
                   : 'Loading'}
             </span>
           </p>
         </div>
 
-        {/* Host Switcher Dropdown (8 seeded solar_hosts) */}
         <div className="w-full lg:w-96">
           <label
             htmlFor="host-portal-switcher"
@@ -288,11 +297,8 @@ export function HostPortal({
         </div>
       </div>
 
-      {/* Main 2-Column Workspace Grid */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left Column: <HostOutletControl> + <NaturalLanguageHostLedgerQuery> */}
         <div className="space-y-6 lg:col-span-6">
-          {/* <HostOutletControl> */}
           <section
             aria-label={t.outletControlTitle}
             className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-5 sm:p-6 space-y-5"
@@ -310,7 +316,6 @@ export function HostPortal({
               </span>
             </div>
 
-            {/* Availability Toggle (is_available) */}
             <div className="flex flex-col gap-3 rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="text-xs font-semibold text-[var(--volti-ink-muted)]">
@@ -347,7 +352,6 @@ export function HostPortal({
               </button>
             </div>
 
-            {/* Per-kWh Tariff Slider & Input + Live NEPRA Comparison */}
             <div className="space-y-3 rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
@@ -391,7 +395,6 @@ export function HostPortal({
                 className="min-h-[44px] w-full accent-[var(--volti-emerald)] cursor-pointer"
               />
 
-              {/* Live inline NEPRA comparison label recalculated on every keystroke */}
               <p className="rounded-lg border border-[var(--volti-emerald)]/35 bg-[var(--volti-emerald)]/10 px-3.5 py-2.5 text-xs font-semibold text-[var(--volti-ink)]">
                 {t.nepraDeltaPrefix}{' '}
                 <span className="font-mono-tabular text-sm font-extrabold text-[var(--volti-emerald)]">
@@ -401,7 +404,6 @@ export function HostPortal({
               </p>
             </div>
 
-            {/* Inverter Type Large Badge + Earthing/Breaker Safety Compliance Card */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div
                 role="status"
@@ -479,7 +481,6 @@ export function HostPortal({
             )}
           </section>
 
-          {/* <NaturalLanguageHostLedgerQuery> wired to Agent 2's 4th tool query_host_ledger() */}
           <section
             aria-label={t.ledgerQueryTitle}
             className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-5 sm:p-6 space-y-4"
@@ -533,7 +534,6 @@ export function HostPortal({
               </button>
             </form>
 
-            {/* Multilingual Quick Prompts */}
             <div className="flex flex-wrap gap-2">
               {QUICK_LEDGER_PROMPTS.map((sampleQ) => (
                 <button
@@ -602,14 +602,12 @@ export function HostPortal({
           </section>
         </div>
 
-        {/* Right Column: <NepraArbitrageChart> + <AgentNegotiatedDemandInsights> */}
         <div className="space-y-6 lg:col-span-6">
           <NepraArbitrageChart
             voltiRatePkr={draftRate}
             hostName={selectedHost.host_name}
           />
 
-          {/* <AgentNegotiatedDemandInsights> */}
           <section
             aria-label={t.demandInsightsTitle}
             className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-5 sm:p-6 space-y-5"
@@ -623,7 +621,6 @@ export function HostPortal({
               </span>
             </div>
 
-            {/* Cumulative Rs Earned Above NEPRA + Breaker Checks Passed */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="rounded-xl border border-[var(--volti-emerald)]/45 bg-[var(--volti-emerald)]/10 p-4">
                 <p className="text-xs font-semibold text-[var(--volti-ink-muted)]">
@@ -633,7 +630,7 @@ export function HostPortal({
                   +Rs {cumulativeEarnedAboveNepra.toFixed(2)}
                 </p>
                 <p className="mt-1 text-[11px] text-[var(--volti-ink-muted)]">
-                  Σ (rate − Rs 8.13) × delivered_kwh ({completedHostSessions.length} completed)
+                  Σ (rate − Rs 8.13) × delivered_kwh ({completedHostSessions.length} settled/live)
                 </p>
               </div>
 
@@ -650,7 +647,6 @@ export function HostPortal({
               </div>
             </div>
 
-            {/* Live Incoming Reservations Feed */}
             <div className="space-y-2.5">
               <h3 className="text-xs font-bold text-[var(--volti-ink-muted)]">
                 {t.liveReservationsTitle}
@@ -715,7 +711,6 @@ export function HostPortal({
         </div>
       </div>
 
-      {/* Live Multan + National DISCO Feeders Reference Strip */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {feeders.map((feeder) => {
           const statusColor =

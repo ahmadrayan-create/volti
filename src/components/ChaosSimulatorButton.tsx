@@ -1,56 +1,44 @@
-import { ShieldAlert, Loader2, ZapOff } from 'lucide-react';
-import type { EscrowSession, SolarHostWithFeeder } from '../../lib/types';
+import { AlertTriangle, Loader2, ShieldAlert, ZapOff } from 'lucide-react';
 import { useVoltiPreferences } from '../contexts/VoltiPreferencesContext';
 
 interface ChaosSimulatorButtonProps {
-  session: EscrowSession | null;
-  host: SolarHostWithFeeder | null;
+  canTriggerChaos: boolean;
   isBusy: boolean;
-  onSimulateFeederOutage: () => void;
-  onSimulateHostFault: () => void;
+  onTriggerFeederOutage: () => void;
+  onTriggerHostFault: () => void;
 }
 
 export function ChaosSimulatorButton({
-  session,
-  host,
+  canTriggerChaos,
   isBusy,
-  onSimulateFeederOutage,
-  onSimulateHostFault,
+  onTriggerFeederOutage,
+  onTriggerHostFault,
 }: ChaosSimulatorButtonProps) {
-  const { t, language } = useVoltiPreferences();
-  const isActive = session?.status === 'active';
+  const { t } = useVoltiPreferences();
 
   return (
-    <div
-      dir={language === 'ur' ? 'rtl' : 'ltr'}
-      className="flex flex-col justify-between rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-5 sm:p-6 space-y-5"
+    <section
+      aria-label={t.chaosTitle}
+      className="rounded-xl border border-[var(--volti-crimson)]/45 bg-[var(--volti-surface)] p-5 sm:p-6 space-y-4"
     >
-      <div className="space-y-3">
-        <p className="text-xs font-bold uppercase tracking-wider text-[var(--volti-crimson)]">
+      <div className="space-y-1.5">
+        <p className="text-xs font-bold text-[var(--volti-crimson)]">
           {t.chaosKicker}
         </p>
         <h2 className="font-display text-lg font-bold text-[var(--volti-ink)]">
           {t.chaosTitle}
         </h2>
-        <p className="text-sm text-[var(--volti-ink-muted)] leading-relaxed">
-          <span className="font-mono-tabular font-semibold text-[var(--volti-ink)]">
-            {host?.feeder_code ?? 'MEPCO-F14'}
-          </span>{' '}
-          — {t.chaosDesc}
+        <p className="text-xs leading-relaxed text-[var(--volti-ink-muted)]">
+          {t.chaosDesc}
         </p>
       </div>
 
-      <div className="space-y-3 border-t border-[var(--volti-border)] pt-4">
+      <div className="flex flex-col gap-3 sm:flex-row">
         <button
           type="button"
-          disabled={!isActive || isBusy}
-          onClick={onSimulateFeederOutage}
-          aria-label={t.simulateOutageBtn}
-          className={`inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--volti-crimson)] focus-visible:ring-offset-2 ${
-            isActive && !isBusy
-              ? 'bg-red-600 text-white hover:bg-red-700 active:scale-[0.98]'
-              : 'border border-[var(--volti-crimson)]/40 bg-[var(--volti-surface-alt)] text-[var(--volti-ink-muted)] opacity-55 cursor-not-allowed'
-          }`}
+          disabled={!canTriggerChaos || isBusy}
+          onClick={onTriggerFeederOutage}
+          className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--volti-crimson)] px-4 py-3 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-crimson)]"
         >
           {isBusy ? (
             <>
@@ -59,7 +47,7 @@ export function ChaosSimulatorButton({
             </>
           ) : (
             <>
-              <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+              <ZapOff className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{t.simulateOutageBtn}</span>
             </>
           )}
@@ -67,19 +55,19 @@ export function ChaosSimulatorButton({
 
         <button
           type="button"
-          disabled={!isActive || isBusy}
-          onClick={onSimulateHostFault}
-          aria-label={t.simulateFaultBtn}
-          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 py-2 text-xs font-semibold text-[var(--volti-ink-muted)] hover:border-[var(--volti-crimson)] hover:text-[var(--volti-ink)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--volti-crimson)] focus-visible:ring-offset-2"
+          disabled={!canTriggerChaos || isBusy}
+          onClick={onTriggerHostFault}
+          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[var(--volti-amber)] bg-[var(--volti-amber)]/10 px-4 py-3 text-xs font-bold text-[var(--volti-amber)] transition-colors hover:bg-[var(--volti-amber)]/20 disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-amber)]"
         >
-          <ZapOff className="h-3.5 w-3.5" aria-hidden="true" />
+          <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{t.simulateFaultBtn}</span>
         </button>
-
-        <p className="text-xs text-[var(--volti-ink-muted)]">
-          {isActive ? t.chaosActiveHint : t.chaosLockedHint}
-        </p>
       </div>
-    </div>
+
+      <p className="flex items-center gap-1.5 text-xs text-[var(--volti-ink-muted)]">
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--volti-amber)]" aria-hidden="true" />
+        <span>{canTriggerChaos ? t.chaosActiveHint : t.chaosLockedHint}</span>
+      </p>
+    </section>
   );
 }

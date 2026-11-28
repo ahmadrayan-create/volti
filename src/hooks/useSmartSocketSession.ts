@@ -169,21 +169,22 @@ export function useSmartSocketSession(params: {
   );
 
   const verifyPinAndActivate = useCallback(
-    async (pin: string) => {
-      if (!session) return;
+    async (pin: string, explicitSession?: EscrowSession) => {
+      const target = explicitSession ?? session;
+      if (!target) return null;
       setIsBusy(true);
       setErrorMessage(null);
 
       try {
         const res = await invokeAgent3<VerifyPinResult>(
           'verify_pin',
-          { session_id: session.id, pin },
-          session.id,
+          { session_id: target.id, pin },
+          target.id,
         );
         setSession(res.session);
         setHost(res.host);
         onSessionsRefresh?.();
-        if (res.outcome === 'earthing_fault_refunded') {
+        if (res.outcome === 'earthing_fault_refunded' || res.outcome === 'invalid_pin') {
           setErrorMessage(res.message);
         }
         return res;
@@ -221,53 +222,59 @@ export function useSmartSocketSession(params: {
     [invokeAgent3, onSessionsRefresh],
   );
 
-  const simulateFeederOutage = useCallback(async () => {
-    if (!session || session.status !== 'active') return;
-    setIsBusy(true);
-    setErrorMessage(null);
+  const simulateFeederOutage = useCallback(
+    async (explicitSession?: EscrowSession) => {
+      const target = explicitSession ?? session;
+      if (!target || target.status !== 'active') return null;
+      setIsBusy(true);
+      setErrorMessage(null);
 
-    try {
-      const res = await invokeAgent3<FeederOutageResult>(
-        'feeder_outage',
-        {
-          session_id: session.id,
-          delivered_kwh: deliveredRef.current,
-          language,
-        },
-        session.id,
-      );
+      try {
+        const res = await invokeAgent3<FeederOutageResult>(
+          'feeder_outage',
+          {
+            session_id: target.id,
+            delivered_kwh: deliveredRef.current,
+            language,
+          },
+          target.id,
+        );
 
-      if (res.feeder) {
-        setFeeder(res.feeder);
-        onFeederUpdated(res.feeder);
+        if (res.feeder) {
+          setFeeder(res.feeder);
+          onFeederUpdated(res.feeder);
+        }
+        setRerouteResult(res);
+        onSessionsRefresh?.();
+
+        if (res.outcome === 'rerouted' && res.new_session && res.backup_host) {
+          setSession(res.new_session);
+          setHost(res.backup_host);
+          setFeeder(res.backup_feeder ?? null);
+          setDeliveredKwh(0);
+          deliveredRef.current = 0;
+          if (typeof res.safe_max_amps === 'number') {
+            setSafeMaxAmps(res.safe_max_amps);
+          }
+          if (typeof res.thermal_derated === 'boolean') {
+            setThermalDerated(res.thermal_derated);
+          }
+          if (res.urdu_brief) {
+            setUrduBrief(res.urdu_brief);
+          }
+        } else if (res.outcome === 'refunded_no_backup') {
+          setSession(res.old_session);
+        }
+        return res;
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Chaos simulation failed');
+        return null;
+      } finally {
+        setIsBusy(false);
       }
-      setRerouteResult(res);
-      onSessionsRefresh?.();
-
-      if (res.outcome === 'rerouted' && res.new_session && res.backup_host) {
-        setSession(res.new_session);
-        setHost(res.backup_host);
-        setFeeder(res.backup_feeder ?? null);
-        setDeliveredKwh(0);
-        deliveredRef.current = 0;
-        if (typeof res.safe_max_amps === 'number') {
-          setSafeMaxAmps(res.safe_max_amps);
-        }
-        if (typeof res.thermal_derated === 'boolean') {
-          setThermalDerated(res.thermal_derated);
-        }
-        if (res.urdu_brief) {
-          setUrduBrief(res.urdu_brief);
-        }
-      } else if (res.outcome === 'refunded_no_backup') {
-        setSession(res.old_session);
-      }
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Chaos simulation failed');
-    } finally {
-      setIsBusy(false);
-    }
-  }, [invokeAgent3, language, onFeederUpdated, onSessionsRefresh, session]);
+    },
+    [invokeAgent3, language, onFeederUpdated, onSessionsRefresh, session],
+  );
 
   const simulateHostFault = useCallback(async () => {
     if (!session || session.status !== 'active') return;
@@ -292,7 +299,6 @@ export function useSmartSocketSession(params: {
     }
   }, [invokeAgent3, onSessionsRefresh, session]);
 
-  // Live telemetry & metering interval while session === 'active'
   useEffect(() => {
     if (!session || session.status !== 'active' || isBusy) {
       return;
@@ -302,11 +308,11 @@ export function useSmartSocketSession(params: {
 
     const timer = window.setInterval(() => {
       tickRef.current += 1;
-      const jitterV = (Math.sin(tickRef.current * 0.7) * 1.8) + (Math.random() - 0.5) * 1.4;
+      const jitterV = Math.sin(tickRef.current * 0.7) * 1.8 + (Math.random() - 0.5) * 1.4;
       const voltage = Number((baseVoltage + jitterV).toFixed(1));
 
       const targetAmps = Math.max(2, safeMaxAmps * 0.92);
-      const jitterA = (Math.cos(tickRef.current * 0.5) * 0.35) + (Math.random() - 0.5) * 0.3;
+      const jitterA = Math.cos(tickRef.current * 0.5) * 0.35 + (Math.random() - 0.5) * 0.3;
       const amps = Number(Math.min(safeMaxAmps, Math.max(1, targetAmps + jitterA)).toFixed(2));
 
       setTelemetryHistory((prev) => {
