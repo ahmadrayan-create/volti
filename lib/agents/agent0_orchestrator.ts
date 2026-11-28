@@ -117,7 +117,7 @@ export const agent0Orchestrator: AgentDefinition<Agent0Input, Agent0Output> = {
   name: 'agent_0_orchestrator',
   displayName: 'Mission Control Orchestrator',
   layer: 'Conductor + Judge Transparency Layer',
-  model: 'gemini-4-hydrogen',
+  model: 'gemini-3-flash-preview',
   systemPrompt: AGENT_0_SYSTEM_PROMPT,
   tools: [
     {

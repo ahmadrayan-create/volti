@@ -4,28 +4,43 @@ import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import {
-  runAgent3CompleteSession,
-  runAgent3FeederOutage,
-  runAgent3HostFault,
-  runAgent3LockEscrow,
-  runAgent3VerifyPin,
-} from './lib/agents/agent3Runner';
-import { AGENT_DISPLAY_ORDER } from './lib/agents/metadata';
+  AGENT_DISPLAY_ORDER,
+} from './lib/agents/metadata';
 import {
-  runAgent0Init,
-  runAgent1Vision,
-  runAgent1Voice,
-  runAgent2Arbitrage,
-  runAgent2HostLedgerQuery,
-  runAgent3DraftBrief,
+  route_to_agent,
 } from './lib/agents/orchestratorRunner';
 import type { AgentName } from './lib/agents/types';
-import { isGeminiConfigured } from './lib/geminiClient';
+import {
+  GEMINI_REASONING_MODEL,
+  isGeminiConfigured,
+  probeGeminiReachability,
+} from './lib/gemini/client';
 import { getRepositoryStatus, getVoltiRepository } from './lib/supabaseClient';
 
 const PORT = Number(process.env.PORT || 3000);
 
+function logStartupDiagnostics() {
+  const repoStatus = getRepositoryStatus();
+  const geminiLive = isGeminiConfigured();
+
+  if (!geminiLive) {
+    console.warn(
+      '[VOLTI] WARNING: GEMINI_API_KEY is missing or placeholder — switching all agents (0–3) to deterministic local fallback mode.',
+    );
+  } else {
+    console.log(
+      `[VOLTI] Gemini AI configured (${GEMINI_REASONING_MODEL}) — server-side agent execution is LIVE.`,
+    );
+  }
+
+  console.log(
+    `[VOLTI] Storage mode: ${repoStatus.mode === 'supabase' ? 'live (Supabase)' : 'fallback (in-memory)'}`,
+  );
+}
+
 async function startServer() {
+  logStartupDiagnostics();
+
   const app = express();
   app.use(express.json({ limit: '15mb' }));
 
@@ -39,14 +54,19 @@ async function startServer() {
     } catch {
       dbReachable = false;
     }
+    const geminiMode = isGeminiConfigured() ? 'live' : 'fallback';
+    const supabaseMode = repoStatus.mode === 'supabase' ? 'live' : 'fallback';
+
     res.status(200).json({
       ok: true,
       service: 'volti-microgrid-broker',
       port: PORT,
+      gemini: geminiMode,
+      supabase: supabaseMode,
       db_reachable: dbReachable,
       storage_mode: repoStatus.mode,
-      fallback_active: repoStatus.fallback_active,
-      gemini_configured: isGeminiConfigured(),
+      fallback_active: repoStatus.fallback_active || geminiMode === 'fallback',
+      gemini_configured: geminiMode === 'live',
       registered_agents: AGENT_DISPLAY_ORDER.map((a) => a.name),
       timestamp: new Date().toISOString(),
     });
@@ -55,12 +75,21 @@ async function startServer() {
   // 1B. Legacy/UI health endpoint
   app.get('/api/health', (_req, res) => {
     const repoStatus = getRepositoryStatus();
+    const geminiMode = isGeminiConfigured() ? 'live' : 'fallback';
+    const supabaseMode = repoStatus.mode === 'supabase' ? 'live' : 'fallback';
+
     res.json({
       ok: true,
       mode: repoStatus.mode,
-      fallback_active: repoStatus.fallback_active,
-      fallback_reason: repoStatus.fallback_reason,
-      gemini_configured: isGeminiConfigured(),
+      gemini: geminiMode,
+      supabase: supabaseMode,
+      fallback_active: repoStatus.fallback_active || geminiMode === 'fallback',
+      fallback_reason:
+        repoStatus.fallback_reason ??
+        (geminiMode === 'fallback'
+          ? 'GEMINI_API_KEY not configured — agents running on local fallback.'
+          : null),
+      gemini_configured: geminiMode === 'live',
       registered_agents: AGENT_DISPLAY_ORDER.map((a) => a.name),
       timestamp: new Date().toISOString(),
     });
@@ -71,13 +100,15 @@ async function startServer() {
     try {
       const repo = getVoltiRepository();
       const repoStatus = getRepositoryStatus();
-      const [hosts, feeders, requests, sessions, logs] = await Promise.all([
-        repo.listSolarHosts(),
-        repo.listFeeders(),
-        repo.listRiderRequests(),
-        repo.listEscrowSessions(),
-        repo.listAgentLogs(),
-      ]);
+      const [hosts, feeders, requests, sessions, logs, geminiProbe] =
+        await Promise.all([
+          repo.listSolarHosts(),
+          repo.listFeeders(),
+          repo.listRiderRequests(),
+          repo.listEscrowSessions(),
+          repo.listAgentLogs(),
+          probeGeminiReachability(),
+        ]);
 
       const expectedAgents: AgentName[] = [
         'agent_0_orchestrator',
@@ -176,6 +207,26 @@ async function startServer() {
         }
       }
 
+      const realGeminiLogs = logs.filter((l) => {
+        const out = l.decision_output as Record<string, unknown> | undefined;
+        return (
+          out?.gemini_live === true &&
+          typeof l.latency_ms === 'number' &&
+          l.latency_ms > 0
+        );
+      });
+      const latestRealGemini = realGeminiLogs[realGeminiLogs.length - 1] ?? null;
+      const modelsUsed = Array.from(
+        new Set(
+          realGeminiLogs
+            .map((l) => {
+              const out = l.decision_output as Record<string, unknown> | undefined;
+              return typeof out?.model === 'string' ? out.model : null;
+            })
+            .filter((m): m is string => Boolean(m)),
+        ),
+      );
+
       const tables = {
         solar_hosts: { reachable: true, count: hosts.length },
         disco_feeders: { reachable: true, count: feeders.length },
@@ -187,11 +238,13 @@ async function startServer() {
       const seedTablesOk = hosts.length > 0 && feeders.length > 0;
       const runtimeTablesPopulated =
         requests.length > 0 && sessions.length > 0 && logs.length > 0;
+      const geminiMode = isGeminiConfigured() ? 'live' : 'fallback';
 
       res.json({
         audited_at: new Date().toISOString(),
         storage_mode: repoStatus.mode,
-        fallback_active: repoStatus.fallback_active,
+        gemini_mode: geminiMode,
+        fallback_active: repoStatus.fallback_active || geminiMode === 'fallback',
         checks: {
           all_4_agents_logged: {
             status: all4AgentsLogged ? 'pass' : loggedAgents.length > 0 ? 'warn' : 'fail',
@@ -228,6 +281,18 @@ async function startServer() {
             audio_present: latestBriefHasAudio,
             sample_transcript: latestBriefSample,
             brief_logs_count: briefLogs.length,
+          },
+          gemini_api_reachable: {
+            status: geminiProbe.reachable ? 'pass' : 'fail',
+            model: geminiProbe.model,
+            latency_ms: geminiProbe.latency_ms,
+            error: geminiProbe.error ?? null,
+          },
+          real_gemini_call_logged: {
+            status: realGeminiLogs.length > 0 ? 'pass' : 'warn',
+            real_gemini_calls_count: realGeminiLogs.length,
+            latest_latency_ms: latestRealGemini?.latency_ms ?? null,
+            models_used: modelsUsed,
           },
         },
       });
@@ -369,176 +434,171 @@ async function startServer() {
     }
   });
 
-  // 7. Unified Orchestrator Dispatch Route for all 4 Agents
-  app.post('/api/orchestrator/route', async (req, res) => {
-    const t0 = Date.now();
+  async function handleAgentDispatch(
+    agent_name: AgentName,
+    action: string,
+    payload: Record<string, unknown>,
+    res: express.Response,
+    t0: number,
+  ) {
     try {
-      const { agent_name, action, payload } = req.body as {
-        agent_name: AgentName;
-        action: string;
-        payload?: Record<string, unknown>;
-      };
-
-      const p = payload ?? {};
-
-      if (agent_name === 'agent_0_orchestrator' && action === 'init') {
-        const out = await runAgent0Init(p as { vehicle_model?: string; origin_zone?: string });
-        res.json({
-          status: 'done',
-          latency_ms: Date.now() - t0,
-          result: out.result,
-          logs: out.logs,
-        });
-        return;
-      }
-
-      if (agent_name === 'agent_1_vision_voice' && action === 'vision') {
-        const out = await runAgent1Vision(
-          p as {
-            image_base64: string;
-            mime_type?: string;
-            vehicle_model?: string;
-            ambient_temp_c?: number;
-          },
-        );
-        res.json({
-          status: 'done',
-          latency_ms: Date.now() - t0,
-          result: out.result,
-          logs: out.logs,
-        });
-        return;
-      }
-
-      if (agent_name === 'agent_1_vision_voice' && action === 'voice') {
-        const out = await runAgent1Voice(
-          p as {
-            audio_or_text?: string;
-            audio_base64?: string;
-            audio_mime_type?: string;
-            detected_soc_pct?: number;
-          },
-        );
-        res.json({
-          status: 'done',
-          latency_ms: Date.now() - t0,
-          result: out.result,
-          logs: out.logs,
-        });
-        return;
-      }
-
-      if (agent_name === 'agent_2_arbitrage' && action === 'arbitrage') {
-        const out = await runAgent2Arbitrage(p);
-        res.json({
-          status: 'done',
-          latency_ms: Date.now() - t0,
-          result: out.result,
-          logs: out.logs,
-        });
-        return;
-      }
-
-      if (agent_name === 'agent_2_arbitrage' && action === 'host_ledger_query') {
-        const out = await runAgent2HostLedgerQuery(
-          p as { host_id: string; natural_language_question: string },
-        );
-        res.json({
-          status: 'done',
-          latency_ms: Date.now() - t0,
-          result: out.result,
-          logs: out.logs,
-        });
-        return;
-      }
-
-      if (agent_name === 'agent_3_escrow_guardian' && action === 'draft_brief') {
-        const out = await runAgent3DraftBrief(
-          p as Parameters<typeof runAgent3DraftBrief>[0],
-        );
-        res.json({
-          status: 'done',
-          latency_ms: Date.now() - t0,
-          result: out.result,
-          logs: out.logs,
-        });
-        return;
-      }
-
-      if (agent_name === 'agent_3_escrow_guardian' && action === 'lock_escrow') {
-        const out = await runAgent3LockEscrow(
-          p as Parameters<typeof runAgent3LockEscrow>[0],
-        );
-        res.json({
-          status: 'done',
-          latency_ms: Date.now() - t0,
-          result: out.result,
-          logs: out.logs,
-        });
-        return;
-      }
-
-      if (agent_name === 'agent_3_escrow_guardian' && action === 'verify_pin') {
-        const out = await runAgent3VerifyPin(
-          p as { session_id: string; pin: string },
-        );
-        res.json({
-          status: 'done',
-          latency_ms: Date.now() - t0,
-          result: out.result,
-          logs: out.logs,
-        });
-        return;
-      }
-
-      if (agent_name === 'agent_3_escrow_guardian' && action === 'complete_session') {
-        const out = await runAgent3CompleteSession(p as { session_id: string });
-        res.json({
-          status: 'done',
-          latency_ms: Date.now() - t0,
-          result: out.result,
-          logs: out.logs,
-        });
-        return;
-      }
-
-      if (agent_name === 'agent_3_escrow_guardian' && action === 'feeder_outage') {
-        const out = await runAgent3FeederOutage(
-          p as { session_id: string; delivered_kwh: number; language?: 'en' | 'ur' | 'roman' },
-        );
-        res.json({
-          status: 'done',
-          latency_ms: Date.now() - t0,
-          result: out.result,
-          logs: out.logs,
-        });
-        return;
-      }
-
-      if (agent_name === 'agent_3_escrow_guardian' && action === 'host_fault') {
-        const out = await runAgent3HostFault(
-          p as { session_id: string; delivered_kwh: number },
-        );
-        res.json({
-          status: 'done',
-          latency_ms: Date.now() - t0,
-          result: out.result,
-          logs: out.logs,
-        });
-        return;
-      }
-
-      res.status(400).json({
-        status: 'error',
-        error: `Unsupported route action ${agent_name}.${action}`,
+      const out = await route_to_agent(agent_name, action, payload);
+      res.json({
+        status: 'done',
+        gemini_mode: isGeminiConfigured() ? 'live' : 'fallback',
+        latency_ms: Date.now() - t0,
+        result: out.result,
+        logs: out.logs,
       });
     } catch (error) {
-      res.status(500).json({
+      const msg = error instanceof Error ? error.message : 'Agent route failed';
+      const statusCode = msg.startsWith('Unsupported route action') ? 400 : 500;
+      res.status(statusCode).json({
         status: 'error',
         latency_ms: Date.now() - t0,
-        error: error instanceof Error ? error.message : 'Orchestrator route failed',
+        error: msg,
       });
     }
+  }
+
+  function resolveAgentAndAction(
+    paramName: string,
+    body: Record<string, unknown>,
+  ): { agent_name: AgentName; action: string; payload: Record<string, unknown> } | null {
+    const payload =
+      body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload)
+        ? (body.payload as Record<string, unknown>)
+        : body;
+    const explicitAction = typeof body.action === 'string' ? body.action : '';
+
+    switch (paramName) {
+      case 'agent_0_orchestrator':
+      case 'orchestrator':
+        return {
+          agent_name: 'agent_0_orchestrator',
+          action: explicitAction || 'init',
+          payload,
+        };
+      case 'agent_1_vision_voice':
+      case 'vision':
+        return {
+          agent_name: 'agent_1_vision_voice',
+          action:
+            explicitAction ||
+            (paramName === 'vision' || typeof payload.image_base64 === 'string'
+              ? 'vision'
+              : typeof payload.audio_or_text === 'string' ||
+                  typeof payload.audio_base64 === 'string'
+                ? 'voice'
+                : 'triage'),
+          payload,
+        };
+      case 'voice':
+        return {
+          agent_name: 'agent_1_vision_voice',
+          action: explicitAction || 'voice',
+          payload,
+        };
+      case 'triage':
+        return {
+          agent_name: 'agent_1_vision_voice',
+          action: explicitAction || 'triage',
+          payload,
+        };
+      case 'agent_2_arbitrage':
+      case 'arbitrage':
+        return {
+          agent_name: 'agent_2_arbitrage',
+          action:
+            explicitAction ||
+            (typeof payload.natural_language_question === 'string'
+              ? 'host_ledger_query'
+              : 'arbitrage'),
+          payload,
+        };
+      case 'host-ledger':
+      case 'host_ledger_query':
+        return {
+          agent_name: 'agent_2_arbitrage',
+          action: explicitAction || 'host_ledger_query',
+          payload,
+        };
+      case 'agent_3_escrow_guardian':
+      case 'escrow':
+        return {
+          agent_name: 'agent_3_escrow_guardian',
+          action:
+            explicitAction ||
+            (payload.selected_host ? 'draft_brief' : 'lock_escrow'),
+          payload,
+        };
+      default:
+        return null;
+    }
+  }
+
+  // 7A. Standardized Server-Side Agent Routes (/api/agents/*)
+  app.post('/api/agents/route', async (req, res) => {
+    const t0 = Date.now();
+    const body = (req.body ?? {}) as {
+      agent_name?: AgentName;
+      action?: string;
+      payload?: Record<string, unknown>;
+    };
+    if (!body.agent_name || !body.action) {
+      res.status(400).json({
+        status: 'error',
+        error: 'agent_name and action are required',
+      });
+      return;
+    }
+    await handleAgentDispatch(
+      body.agent_name,
+      body.action,
+      body.payload ?? {},
+      res,
+      t0,
+    );
+  });
+
+  app.post('/api/agents/:agentName', async (req, res) => {
+    const t0 = Date.now();
+    const resolved = resolveAgentAndAction(
+      req.params.agentName,
+      (req.body ?? {}) as Record<string, unknown>,
+    );
+    if (!resolved) {
+      res.status(404).json({
+        status: 'error',
+        error: `Unknown agent endpoint: ${req.params.agentName}`,
+      });
+      return;
+    }
+    await handleAgentDispatch(
+      resolved.agent_name,
+      resolved.action,
+      resolved.payload,
+      res,
+      t0,
+    );
+  });
+
+  // 7B. Unified Orchestrator Dispatch Route for all 4 Agents
+  app.post('/api/orchestrator/route', async (req, res) => {
+    const t0 = Date.now();
+    const { agent_name, action, payload } = (req.body ?? {}) as {
+      agent_name?: AgentName;
+      action?: string;
+      payload?: Record<string, unknown>;
+    };
+    if (!agent_name || !action) {
+      res.status(400).json({
+        status: 'error',
+        error: 'agent_name and action are required',
+      });
+      return;
+    }
+    await handleAgentDispatch(agent_name, action, payload ?? {}, res, t0);
   });
 
   if (process.env.NODE_ENV !== 'production') {

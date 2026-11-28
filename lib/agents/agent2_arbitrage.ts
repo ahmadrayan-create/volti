@@ -118,7 +118,7 @@ export const agent2Arbitrage: AgentDefinition<Agent2Input, Agent2Output> = {
   name: 'agent_2_arbitrage',
   displayName: 'Grid, Solar & Tariff Arbitrage Planner',
   layer: 'Reasoning Layer',
-  model: 'gemini-4-hydrogen',
+  model: 'gemini-3-flash-preview',
   systemPrompt: AGENT_2_SYSTEM_PROMPT,
   tools: [
     {

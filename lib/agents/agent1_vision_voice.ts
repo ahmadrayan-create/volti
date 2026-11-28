@@ -86,7 +86,7 @@ export const agent1VisionVoice: AgentDefinition<Agent1Input, Agent1Output> = {
   name: 'agent_1_vision_voice',
   displayName: 'Vision & Urdu Voice Triage Agent',
   layer: 'Perception Layer',
-  model: 'gemini-4-hydrogen',
+  model: 'gemini-3-flash-preview',
   systemPrompt: AGENT_1_SYSTEM_PROMPT,
   tools: [
     {

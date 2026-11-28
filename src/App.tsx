@@ -50,6 +50,9 @@ export default function App() {
   const [storageMode, setStorageMode] = useState<
     'supabase' | 'in_memory_fallback' | 'loading'
   >('loading');
+  const [geminiMode, setGeminiMode] = useState<'live' | 'fallback' | 'loading'>(
+    'loading',
+  );
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [retryCounter, setRetryCounter] = useState(0);
 
@@ -217,6 +220,7 @@ export default function App() {
           await Promise.all([
             parseJsonIfOk<{
               mode?: 'supabase' | 'in_memory_fallback';
+              gemini?: 'live' | 'fallback';
               fallback_reason?: string | null;
             }>(healthRes),
             parseJsonIfOk<{
@@ -231,6 +235,7 @@ export default function App() {
         if (cancelled) return;
 
         if (hData?.mode) setStorageMode(hData.mode);
+        if (hData?.gemini) setGeminiMode(hData.gemini);
         if (hData?.fallback_reason) setFallbackNotice(hData.fallback_reason);
 
         if (hostsData?.hosts) setHosts(hostsData.hosts);
@@ -242,6 +247,7 @@ export default function App() {
 
         if (!hData?.mode && !hostsData?.mode) {
           setStorageMode('in_memory_fallback');
+          setGeminiMode('fallback');
           setFallbackNotice(
             'Backend API unavailable — running on seeded local fallback data.',
           );
@@ -249,6 +255,7 @@ export default function App() {
       } catch {
         if (!cancelled) {
           setStorageMode('in_memory_fallback');
+          setGeminiMode('fallback');
           setFallbackNotice('API unreachable on initial load — using local fallback.');
         }
       }
@@ -259,6 +266,9 @@ export default function App() {
       cancelled = true;
     };
   }, [retryCounter]);
+
+  const showFallbackBanner =
+    storageMode === 'in_memory_fallback' || geminiMode === 'fallback';
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--volti-bg)] text-[var(--volti-ink)] transition-colors duration-150">
@@ -291,12 +301,16 @@ export default function App() {
         />
       )}
 
-      {storageMode === 'in_memory_fallback' && (
+      {showFallbackBanner && (
         <div className="no-print border-b border-[var(--volti-amber)]/30 bg-[var(--volti-amber)]/10">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5 text-xs text-[var(--volti-ink)] sm:px-6 lg:px-8">
             <span className="inline-flex items-center gap-1.5 font-semibold">
               <Database className="h-3.5 w-3.5 text-[var(--volti-amber)]" aria-hidden="true" />
               Running on local fallback
+              <span className="font-mono-tabular text-[11px] font-normal text-[var(--volti-ink-muted)]">
+                (Gemini: {geminiMode === 'loading' ? 'checking' : geminiMode} · Storage:{' '}
+                {storageMode === 'supabase' ? 'live' : 'fallback'})
+              </span>
             </span>
             {fallbackNotice && (
               <span className="hidden truncate text-[var(--volti-ink-muted)] sm:inline">

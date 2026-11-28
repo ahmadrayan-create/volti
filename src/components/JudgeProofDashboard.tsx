@@ -23,6 +23,7 @@ type AuditStatus = 'pass' | 'warn' | 'fail';
 interface AuditResponse {
   audited_at: string;
   storage_mode: 'supabase' | 'in_memory_fallback';
+  gemini_mode?: 'live' | 'fallback';
   fallback_active: boolean;
   checks: {
     all_4_agents_logged: {
@@ -51,6 +52,18 @@ interface AuditResponse {
       audio_present: boolean;
       sample_transcript: string | null;
       brief_logs_count: number;
+    };
+    gemini_api_reachable?: {
+      status: AuditStatus;
+      model: string;
+      latency_ms: number | null;
+      error: string | null;
+    };
+    real_gemini_call_logged?: {
+      status: AuditStatus;
+      real_gemini_calls_count: number;
+      latest_latency_ms: number | null;
+      models_used: string[];
     };
   };
 }
@@ -114,6 +127,7 @@ function buildFallbackAudit(): AuditResponse {
   return {
     audited_at: new Date().toISOString(),
     storage_mode: 'in_memory_fallback',
+    gemini_mode: 'fallback',
     fallback_active: true,
     checks: {
       all_4_agents_logged: {
@@ -165,6 +179,18 @@ function buildFallbackAudit(): AuditResponse {
         audio_present: false,
         sample_transcript: null,
         brief_logs_count: 0,
+      },
+      gemini_api_reachable: {
+        status: 'warn',
+        model: 'gemini-3-flash-preview',
+        latency_ms: null,
+        error: 'Awaiting live server audit probe.',
+      },
+      real_gemini_call_logged: {
+        status: 'warn',
+        real_gemini_calls_count: 0,
+        latest_latency_ms: null,
+        models_used: [],
       },
     },
   };
@@ -271,6 +297,8 @@ export function JudgeProofDashboard({
           : '—'
       }`,
       `5. **Bilingual TTS + Transcript**: [${checks?.bilingual_tts_and_transcript.status.toUpperCase() ?? 'UNKNOWN'}] transcript=${checks?.bilingual_tts_and_transcript.transcript_present ? 'yes' : 'no'}, audio=${checks?.bilingual_tts_and_transcript.audio_present ? 'yes' : 'no'}`,
+      `6. **Gemini API Reachable from Production**: [${checks?.gemini_api_reachable?.status.toUpperCase() ?? 'UNKNOWN'}] model=${checks?.gemini_api_reachable?.model ?? 'gemini-3-flash-preview'}, latency_ms=${checks?.gemini_api_reachable?.latency_ms ?? 'null'}`,
+      `7. **Real Gemini Call Logged in agent_execution_logs**: [${checks?.real_gemini_call_logged?.status.toUpperCase() ?? 'UNKNOWN'}] count=${checks?.real_gemini_call_logged?.real_gemini_calls_count ?? 0}, latest_latency_ms=${checks?.real_gemini_call_logged?.latest_latency_ms ?? 'null'}`,
       '',
     ].join('\n');
   };
@@ -355,10 +383,10 @@ export function JudgeProofDashboard({
             <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--volti-border)] pb-3">
                 <h2 className="font-display text-base font-bold text-[var(--volti-ink)]">
-                  5 Live System Checks
+                  7 Live System Checks
                 </h2>
                 <span className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
-                  Audited {new Date(audit.audited_at).toLocaleTimeString()} · {audit.storage_mode}
+                  Audited {new Date(audit.audited_at).toLocaleTimeString()} · {audit.storage_mode} · gemini:{audit.gemini_mode ?? 'fallback'}
                 </span>
               </div>
 
@@ -429,7 +457,7 @@ export function JudgeProofDashboard({
                 </div>
                 <p className="text-xs text-[var(--volti-ink-muted)]">
                   Transcript: {audit.checks.bilingual_tts_and_transcript.transcript_present ? 'Present' : 'Not logged yet'} ·{' '}
-                  Audio WAV: {audit.checks.bilingual_tts_and_transcript.audio_present ? 'Generated via Gemini TTS' : 'Pending / Text fallback'} ·{' '}
+                  Audio WAV: {audit.checks.bilingual_tts_and_transcript.audio_present ? 'Generated via Gemini TTS' : 'Web Speech / Text fallback'} ·{' '}
                   Brief logs: {audit.checks.bilingual_tts_and_transcript.brief_logs_count}
                 </p>
                 {audit.checks.bilingual_tts_and_transcript.sample_transcript && (
@@ -437,6 +465,51 @@ export function JudgeProofDashboard({
                     “{audit.checks.bilingual_tts_and_transcript.sample_transcript}”
                   </p>
                 )}
+              </div>
+
+              {/* Check 6 */}
+              <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-[var(--volti-ink)]">
+                    6. Gemini API reachable from production
+                  </p>
+                  <StatusBadge
+                    status={audit.checks.gemini_api_reachable?.status ?? 'warn'}
+                  />
+                </div>
+                <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
+                  Model: {audit.checks.gemini_api_reachable?.model ?? 'gemini-3-flash-preview'} ·{' '}
+                  Latency:{' '}
+                  {audit.checks.gemini_api_reachable?.latency_ms != null
+                    ? `${audit.checks.gemini_api_reachable.latency_ms} ms`
+                    : 'n/a'}
+                  {audit.checks.gemini_api_reachable?.error
+                    ? ` · ${audit.checks.gemini_api_reachable.error}`
+                    : ''}
+                </p>
+              </div>
+
+              {/* Check 7 */}
+              <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-[var(--volti-ink)]">
+                    7. At least one real Gemini call logged in agent_execution_logs with non-null latency_ms
+                  </p>
+                  <StatusBadge
+                    status={audit.checks.real_gemini_call_logged?.status ?? 'warn'}
+                  />
+                </div>
+                <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
+                  Real Gemini calls logged:{' '}
+                  {audit.checks.real_gemini_call_logged?.real_gemini_calls_count ?? 0} ·{' '}
+                  Latest latency:{' '}
+                  {audit.checks.real_gemini_call_logged?.latest_latency_ms != null
+                    ? `${audit.checks.real_gemini_call_logged.latest_latency_ms} ms`
+                    : 'none yet'}
+                  {audit.checks.real_gemini_call_logged?.models_used?.length
+                    ? ` · Models: ${audit.checks.real_gemini_call_logged.models_used.join(', ')}`
+                    : ''}
+                </p>
               </div>
             </div>
           </div>

@@ -108,7 +108,7 @@ export const agent3EscrowGuardian: AgentDefinition<Agent3Input, Agent3Output> = 
   name: 'agent_3_escrow_guardian',
   displayName: 'Escrow Broker, Safety & Re-Route Guardian',
   layer: 'Action & Resilience Layer',
-  model: 'gemini-4-hydrogen',
+  model: 'gemini-3-flash-preview',
   systemPrompt: AGENT_3_SYSTEM_PROMPT,
   tools: [
     {

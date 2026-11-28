@@ -75,32 +75,78 @@ export function HostRecommendationCard({
     (h) => h.host_id !== winner?.host_id,
   );
 
-  const playUrduBriefAudio = (base64: string, mimeType: string) => {
+  const speakWithWebSpeech = (
+    urduText: string,
+    romanText: string,
+    briefLang: 'en' | 'ur' | 'roman',
+  ) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      setIsPlayingAudio(false);
+      return;
+    }
     try {
-      if (audioRef.current) {
-        audioRef.current.pause();
-      }
-      const audio = new Audio(`data:${mimeType};base64,${base64}`);
-      audioRef.current = audio;
-      audio.onplay = () => setIsPlayingAudio(true);
-      audio.onended = () => setIsPlayingAudio(false);
-      audio.onerror = () => setIsPlayingAudio(false);
-      void audio.play().catch(() => {
+      window.speechSynthesis.cancel();
+      const textToSpeak =
+        briefLang === 'ur' ? urduText || romanText : romanText || urduText;
+      if (!textToSpeak.trim()) {
         setIsPlayingAudio(false);
-      });
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(textToSpeak);
+      const voices = window.speechSynthesis.getVoices();
+      const preferredVoice =
+        voices.find((v) => v.lang.toLowerCase().startsWith('ur')) ??
+        voices.find((v) => v.lang.toLowerCase().includes('pk')) ??
+        voices.find((v) => v.lang.toLowerCase().startsWith('en'));
+      if (preferredVoice) {
+        utterance.voice = preferredVoice;
+        utterance.lang = preferredVoice.lang;
+      } else {
+        utterance.lang = briefLang === 'ur' ? 'ur-PK' : 'en-US';
+      }
+      utterance.rate = 0.98;
+      utterance.onstart = () => setIsPlayingAudio(true);
+      utterance.onend = () => setIsPlayingAudio(false);
+      utterance.onerror = () => setIsPlayingAudio(false);
+      setIsPlayingAudio(true);
+      window.speechSynthesis.speak(utterance);
     } catch {
       setIsPlayingAudio(false);
     }
   };
 
-  useEffect(() => {
-    if (
-      urduBrief?.audio_base64 &&
-      lastPlayedRef.current !== urduBrief.audio_base64
-    ) {
-      lastPlayedRef.current = urduBrief.audio_base64;
-      playUrduBriefAudio(urduBrief.audio_base64, urduBrief.mime_type);
+  const playUrduBriefAudio = (brief: UrduBriefResult) => {
+    if (!brief.audio_base64) {
+      speakWithWebSpeech(brief.urdu_text, brief.roman_urdu_text, brief.language);
+      return;
     }
+    try {
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+      const audio = new Audio(`data:${brief.mime_type};base64,${brief.audio_base64}`);
+      audioRef.current = audio;
+      audio.onplay = () => setIsPlayingAudio(true);
+      audio.onended = () => setIsPlayingAudio(false);
+      audio.onerror = () => {
+        speakWithWebSpeech(brief.urdu_text, brief.roman_urdu_text, brief.language);
+      };
+      void audio.play().catch(() => {
+        speakWithWebSpeech(brief.urdu_text, brief.roman_urdu_text, brief.language);
+      });
+    } catch {
+      speakWithWebSpeech(brief.urdu_text, brief.roman_urdu_text, brief.language);
+    }
+  };
+
+  useEffect(() => {
+    if (!urduBrief) return;
+    const key = urduBrief.audio_base64 ?? urduBrief.urdu_text;
+    if (key && lastPlayedRef.current !== key) {
+      lastPlayedRef.current = key;
+      playUrduBriefAudio(urduBrief);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urduBrief]);
 
   if (!winner) {
@@ -244,12 +290,10 @@ export function HostRecommendationCard({
             <span>{t.audioBriefTitle}</span>
           </div>
 
-          {urduBrief?.audio_base64 && (
+          {urduBrief && (
             <button
               type="button"
-              onClick={() =>
-                playUrduBriefAudio(urduBrief.audio_base64!, urduBrief.mime_type)
-              }
+              onClick={() => playUrduBriefAudio(urduBrief)}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--volti-emerald)] px-3 py-1.5 text-xs font-bold text-[var(--volti-emerald)] whitespace-nowrap hover:bg-[var(--volti-emerald)]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
             >
               <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />

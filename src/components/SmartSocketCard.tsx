@@ -61,24 +61,71 @@ export function SmartSocketCard({
 }: SmartSocketCardProps) {
   const { t, language } = useVoltiPreferences();
   const [pinInput, setPinInput] = useState(session.unlock_pin);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const lastAudioRef = useRef<string | null>(null);
 
   useEffect(() => {
     setPinInput(session.unlock_pin);
   }, [session.id, session.unlock_pin]);
 
-  useEffect(() => {
-    if (urduBrief?.audio_base64 && lastAudioRef.current !== urduBrief.audio_base64) {
-      lastAudioRef.current = urduBrief.audio_base64;
-      try {
-        const audio = new Audio(
-          `data:${urduBrief.mime_type};base64,${urduBrief.audio_base64}`,
-        );
-        void audio.play().catch(() => {});
-      } catch {
-        // ignore autoplay restrictions
-      }
+  const speakWithWebSpeech = (brief: UrduBriefAudioPayload) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      return;
     }
+    try {
+      window.speechSynthesis.cancel();
+      const textToSpeak =
+        brief.language === 'ur'
+          ? brief.urdu_text || brief.roman_urdu_text
+          : brief.roman_urdu_text || brief.urdu_text;
+      if (!textToSpeak.trim()) return;
+      const utterance = new SpeechSynthesisUtterance(textToSpeak);
+      const voices = window.speechSynthesis.getVoices();
+      const preferred =
+        voices.find((v) => v.lang.toLowerCase().startsWith('ur')) ??
+        voices.find((v) => v.lang.toLowerCase().includes('pk')) ??
+        voices.find((v) => v.lang.toLowerCase().startsWith('en'));
+      if (preferred) {
+        utterance.voice = preferred;
+        utterance.lang = preferred.lang;
+      } else {
+        utterance.lang = brief.language === 'ur' ? 'ur-PK' : 'en-US';
+      }
+      utterance.rate = 0.98;
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      // ignore speechSynthesis restrictions
+    }
+  };
+
+  const playUrduBrief = (brief: UrduBriefAudioPayload) => {
+    if (!brief.audio_base64) {
+      speakWithWebSpeech(brief);
+      return;
+    }
+    try {
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+      const audio = new Audio(`data:${brief.mime_type};base64,${brief.audio_base64}`);
+      audioRef.current = audio;
+      audio.onerror = () => speakWithWebSpeech(brief);
+      void audio.play().catch(() => {
+        speakWithWebSpeech(brief);
+      });
+    } catch {
+      speakWithWebSpeech(brief);
+    }
+  };
+
+  useEffect(() => {
+    if (!urduBrief) return;
+    const key = urduBrief.audio_base64 ?? urduBrief.urdu_text;
+    if (key && lastAudioRef.current !== key) {
+      lastAudioRef.current = key;
+      playUrduBrief(urduBrief);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urduBrief]);
 
   const latestPoint = telemetryHistory[telemetryHistory.length - 1] ?? {
@@ -375,10 +422,20 @@ export function SmartSocketCard({
       )}
 
       {urduBrief && (
-        <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--volti-emerald)]">
-            <Volume2 className="h-4 w-4" aria-hidden="true" />
-            <span>{t.agent3BriefTitle}</span>
+        <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--volti-emerald)]">
+              <Volume2 className="h-4 w-4" aria-hidden="true" />
+              <span>{t.agent3BriefTitle}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => playUrduBrief(urduBrief)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--volti-emerald)] px-2.5 py-1 text-xs font-bold text-[var(--volti-emerald)] whitespace-nowrap hover:bg-[var(--volti-emerald)]/10"
+            >
+              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.replayAudioBrief}</span>
+            </button>
           </div>
           <p dir="rtl" className="text-sm font-medium text-[var(--volti-ink)]">
             {urduBrief.urdu_text}
