@@ -1,6 +1,6 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
-import { AGENT_MODEL } from '../config/models';
-import type { Agent0Input, Agent0Output, AgentDefinition } from './types';
+import { AGENT_MODEL } from '../config/models.js';
+import type { Agent0Input, Agent0Output, AgentDefinition } from './types.js';
 
 export const routeToAgentDeclaration: FunctionDeclaration = {
   name: 'route_to_agent',

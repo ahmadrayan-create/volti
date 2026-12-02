@@ -1,5 +1,5 @@
 /* eslint-disable no-console */
-import { PLATFORM_FEE_RATE } from '../lib/config';
+import { PLATFORM_FEE_RATE } from '../lib/config.js';
 
 const RAW_BASE_URL =
   process.argv[2] || process.env.VOLTI_URL || 'http://localhost:3000';

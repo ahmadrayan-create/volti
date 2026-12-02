@@ -3,22 +3,22 @@ import {
   HOST_MAX_TARIFF_PKR,
   HOST_MIN_TARIFF_PKR,
   PLATFORM_FEE_RATE,
-} from '../lib/config';
-import { AGENT_DISPLAY_ORDER } from '../lib/agents/metadata';
+} from '../lib/config.js';
+import { AGENT_DISPLAY_ORDER } from '../lib/agents/metadata.js';
 import {
   runAgent3FeederOutage,
   type FeederOutageResult,
-} from '../lib/agents/agent3Runner';
-import { route_to_agent } from '../lib/agents/orchestratorRunner';
-import type { AgentName } from '../lib/agents/types';
-import type { AgentExecutionLog } from '../lib/types';
-import { checkGeminiHealth, isGeminiConfigured } from '../lib/gemini/client';
+} from '../lib/agents/agent3Runner.js';
+import { route_to_agent } from '../lib/agents/orchestratorRunner.js';
+import type { AgentName } from '../lib/agents/types.js';
+import type { AgentExecutionLog } from '../lib/types.js';
+import { checkGeminiHealth, isGeminiConfigured } from '../lib/gemini/client.js';
 import {
   checkSupabaseHealth,
   getRepositoryStatus,
   getVoltiRepository,
   resetDemoState,
-} from '../lib/supabaseClient';
+} from '../lib/supabaseClient.js';
 
 const APP_VERSION = process.env.npm_package_version || '1.0.0';
 

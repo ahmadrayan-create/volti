@@ -5,7 +5,7 @@ import type {
   RiderRequest,
   SolarHost,
   SolarHostWithFeeder,
-} from './types';
+} from './types.js';
 
 function formatKarachiIsoOffset(minutesFromNow: number): string {
   const pktOffsetMs = 5 * 60 * 60 * 1000;

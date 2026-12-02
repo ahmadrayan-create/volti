@@ -1,24 +1,24 @@
-import { PLATFORM_FEE_RATE, THERMAL_DERATING_THRESHOLD_C } from '../config';
+import { PLATFORM_FEE_RATE, THERMAL_DERATING_THRESHOLD_C } from '../config.js';
 import {
   GEMINI_REASONING_MODEL,
   GEMINI_TTS_MODEL,
   callGemini,
   isGeminiConfigured,
-} from '../gemini/client';
-import { getVoltiRepository } from '../supabaseClient';
+} from '../gemini/client.js';
+import { getVoltiRepository } from '../supabaseClient.js';
 import type {
   AgentExecutionLog,
   DiscoFeeder,
   EscrowSession,
   SolarHostWithFeeder,
-} from '../types';
+} from '../types.js';
 import {
   AGENT_3_SYSTEM_PROMPT,
   generateUrduVoiceBriefDeclaration,
   issueSmartSocketPinDeclaration,
   lockEscrowSessionDeclaration,
   triggerAutonomousRerouteDeclaration,
-} from './agent3_escrow_guardian';
+} from './agent3_escrow_guardian.js';
 
 export interface UrduBriefAudioPayload {
   language: 'en' | 'ur' | 'roman';

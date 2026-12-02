@@ -10,48 +10,48 @@ import {
   HOST_SHARE_RATE,
   NEPRA_NET_BILLING_PKR,
   THERMAL_DERATING_THRESHOLD_C,
-} from '../config';
+} from '../config.js';
 import {
   GEMINI_REASONING_MODEL,
   GEMINI_TRANSCRIBE_MODEL,
   GEMINI_TTS_MODEL,
   callGemini,
   isGeminiConfigured,
-} from '../gemini/client';
-import { getVoltiRepository } from '../supabaseClient';
+} from '../gemini/client.js';
+import { getVoltiRepository } from '../supabaseClient.js';
 import type {
   AgentExecutionLog,
   BatteryChemistry,
   ConnectorType,
   SolarHostWithFeeder,
   UrgencyLevel,
-} from '../types';
+} from '../types.js';
 import {
   AGENT_0_SYSTEM_PROMPT,
   logAgentExecutionDeclaration,
   routeToAgentDeclaration,
-} from './agent0_orchestrator';
+} from './agent0_orchestrator.js';
 import {
   AGENT_1_SYSTEM_PROMPT,
   estimateRemainingRangeDeclaration,
   parseDashboardVisionDeclaration,
   transcribeUrduIntentDeclaration,
-} from './agent1_vision_voice';
+} from './agent1_vision_voice.js';
 import {
   AGENT_2_SYSTEM_PROMPT,
   calculateNetArbitrageScoreDeclaration,
   checkDiscoFeederScheduleDeclaration,
   queryHostLedgerDeclaration,
   queryNearbySolarHostsDeclaration,
-} from './agent2_arbitrage';
+} from './agent2_arbitrage.js';
 import {
   runAgent3CompleteSession,
   runAgent3FeederOutage,
   runAgent3HostFault,
   runAgent3LockEscrow,
   runAgent3VerifyPin,
-} from './agent3Runner';
-import type { AgentName } from './types';
+} from './agent3Runner.js';
+import type { AgentName } from './types.js';
 
 export interface VisionToolResult {
   soc_pct: number;

@@ -1,6 +1,6 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
-import { AGENT_MODEL } from '../config/models';
-import type { Agent1Input, Agent1Output, AgentDefinition } from './types';
+import { AGENT_MODEL } from '../config/models.js';
+import type { Agent1Input, Agent1Output, AgentDefinition } from './types.js';
 
 export const parseDashboardVisionDeclaration: FunctionDeclaration = {
   name: 'parse_dashboard_vision',

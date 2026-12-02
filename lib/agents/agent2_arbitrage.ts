@@ -1,7 +1,7 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
-import { NEPRA_NET_BILLING_PKR } from '../config';
-import { AGENT_MODEL } from '../config/models';
-import type { Agent2Input, Agent2Output, AgentDefinition } from './types';
+import { NEPRA_NET_BILLING_PKR } from '../config.js';
+import { AGENT_MODEL } from '../config/models.js';
+import type { Agent2Input, Agent2Output, AgentDefinition } from './types.js';
 
 export const queryNearbySolarHostsDeclaration: FunctionDeclaration = {
   name: 'query_nearby_solar_hosts',

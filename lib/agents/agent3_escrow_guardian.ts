@@ -1,7 +1,7 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
-import { PLATFORM_FEE_RATE, THERMAL_DERATING_THRESHOLD_C } from '../config';
-import { AGENT_MODEL } from '../config/models';
-import type { Agent3Input, Agent3Output, AgentDefinition } from './types';
+import { PLATFORM_FEE_RATE, THERMAL_DERATING_THRESHOLD_C } from '../config.js';
+import { AGENT_MODEL } from '../config/models.js';
+import type { Agent3Input, Agent3Output, AgentDefinition } from './types.js';
 
 export const lockEscrowSessionDeclaration: FunctionDeclaration = {
   name: 'lock_escrow_session',

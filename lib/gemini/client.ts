@@ -12,7 +12,7 @@ import {
   AGENT_MODEL,
   TRANSCRIBE_MODEL,
   TTS_MODEL,
-} from '../config/models';
+} from '../config/models.js';
 
 export const GEMINI_REASONING_MODEL = AGENT_MODEL;
 export const GEMINI_TRANSCRIBE_MODEL = TRANSCRIBE_MODEL;

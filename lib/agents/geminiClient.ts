@@ -8,4 +8,4 @@ export {
   probeGeminiReachability,
   type CallGeminiParams,
   type CallGeminiResult,
-} from '../gemini/client';
+} from '../gemini/client.js';

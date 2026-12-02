@@ -1,4 +1,4 @@
-import type { AgentDescriptor } from './types';
+import type { AgentDescriptor } from './types.js';
 
 export const AGENT_DISPLAY_ORDER: AgentDescriptor[] = [
   {

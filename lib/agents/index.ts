@@ -1,9 +1,9 @@
-import { THERMAL_DERATING_THRESHOLD_C } from '../config';
-import { getVoltiRepository } from '../supabaseClient';
-import { agent0Orchestrator } from './agent0_orchestrator';
-import { agent1VisionVoice } from './agent1_vision_voice';
-import { agent2Arbitrage } from './agent2_arbitrage';
-import { agent3EscrowGuardian } from './agent3_escrow_guardian';
+import { THERMAL_DERATING_THRESHOLD_C } from '../config.js';
+import { getVoltiRepository } from '../supabaseClient.js';
+import { agent0Orchestrator } from './agent0_orchestrator.js';
+import { agent1VisionVoice } from './agent1_vision_voice.js';
+import { agent2Arbitrage } from './agent2_arbitrage.js';
+import { agent3EscrowGuardian } from './agent3_escrow_guardian.js';
 import type {
   Agent0Input,
   Agent0Output,
@@ -16,9 +16,9 @@ import type {
   AgentDefinition,
   AgentName,
   AgentResult,
-} from './types';
+} from './types.js';
 
-export * from './types';
+export * from './types.js';
 export {
   agent0Orchestrator,
   agent1VisionVoice,

@@ -3,9 +3,9 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
-import { GEMINI_REASONING_MODEL, isGeminiConfigured } from './lib/gemini/client';
-import { getRepositoryStatus } from './lib/supabaseClient';
-import app from './server/app';
+import { GEMINI_REASONING_MODEL, isGeminiConfigured } from './lib/gemini/client.js';
+import { getRepositoryStatus } from './lib/supabaseClient.js';
+import app from './server/app.js';
 
 const PORT = Number(process.env.PORT || 3000);
 

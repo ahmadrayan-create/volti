@@ -6,7 +6,7 @@ import {
   SEED_RIDER_REQUESTS,
   SEED_SOLAR_HOSTS,
   computeMepcoF14OutageWindow,
-} from './mockData';
+} from './mockData.js';
 import type {
   AgentExecutionLog,
   ConnectorType,
@@ -17,7 +17,7 @@ import type {
   SolarHost,
   SolarHostWithFeeder,
   UrgencyLevel,
-} from './types';
+} from './types.js';
 
 export interface TableCounts {
   solar_hosts: number;
