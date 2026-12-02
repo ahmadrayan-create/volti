@@ -19,7 +19,10 @@ export const GEMINI_TRANSCRIBE_MODEL = TRANSCRIBE_MODEL;
 export const GEMINI_TTS_MODEL = TTS_MODEL;
 
 const GEMINI_TIMEOUT_MS = 15_000;
+const GEMINI_HEALTH_TIMEOUT_MS = 10_000;
+const GEMINI_HEALTH_PRIMARY_TIMEOUT_MS = 4_500;
 const GEMINI_HEALTH_CACHE_TTL_MS = 60_000;
+const GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash';
 
 let cachedClient: GoogleGenAI | null = null;
 let cachedKey: string | null = null;
@@ -84,16 +87,57 @@ export interface CallGeminiResult {
   retried: boolean;
 }
 
+function isAuthError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('api_key_invalid') ||
+    lower.includes('api key not valid') ||
+    lower.includes('permission_denied') ||
+    lower.includes('unauthenticated') ||
+    lower.includes('401') ||
+    lower.includes('403')
+  );
+}
+
+function isNotFoundError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('404') ||
+    lower.includes('not_found') ||
+    lower.includes('not found')
+  );
+}
+
+function isUnavailableOrTimeoutError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('503') ||
+    lower.includes('unavailable') ||
+    lower.includes('high demand') ||
+    lower.includes('overloaded') ||
+    lower.includes('timed out') ||
+    lower.includes('timeout') ||
+    lower.includes('etimedout') ||
+    lower.includes('abort')
+  );
+}
+
+function shouldFallbackModel(err: unknown): boolean {
+  if (isAuthError(err)) return false;
+  return isNotFoundError(err) || isUnavailableOrTimeoutError(err);
+}
+
 function isTransientError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   const lower = msg.toLowerCase();
   if (
-    lower.includes('api_key_invalid') ||
-    lower.includes('permission_denied') ||
+    isAuthError(err) ||
+    isNotFoundError(err) ||
     lower.includes('invalid argument') ||
-    lower.includes('400') ||
-    lower.includes('401') ||
-    lower.includes('403')
+    lower.includes('400')
   ) {
     return false;
   }
@@ -107,6 +151,7 @@ function isTransientError(err: unknown): boolean {
     lower.includes('503') ||
     lower.includes('504') ||
     lower.includes('unavailable') ||
+    lower.includes('high demand') ||
     lower.includes('econnreset') ||
     lower.includes('etimedout') ||
     lower.includes('network') ||
@@ -142,9 +187,10 @@ export async function callGemini(params: CallGeminiParams): Promise<CallGeminiRe
     throw new Error('GEMINI_API_KEY is not configured');
   }
 
-  const model = params.model ?? AGENT_MODEL;
+  let activeModel = params.model ?? AGENT_MODEL;
   const startedAt = Date.now();
   let retried = false;
+  let modelFallbackUsed = false;
 
   const contents: string | Content[] | { parts: Part[] } =
     typeof params.userParts === 'string'
@@ -178,15 +224,16 @@ export async function callGemini(params: CallGeminiParams): Promise<CallGeminiRe
     config.maxOutputTokens = params.maxOutputTokens;
   }
 
-  const maxAttempts = 1 + (params.retries ?? 1);
+  let transientRetriesRemaining = params.retries ?? 1;
   const timeoutMs = params.timeoutMs ?? GEMINI_TIMEOUT_MS;
+  const allowTextFallback = !params.responseModalities?.includes('AUDIO');
 
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+  for (;;) {
     try {
       const response = await runWithTimeout(
         (abortSignal) =>
           ai.models.generateContent({
-            model,
+            model: activeModel,
             contents,
             config: {
               ...config,
@@ -200,11 +247,23 @@ export async function callGemini(params: CallGeminiParams): Promise<CallGeminiRe
         response,
         text: (response.text ?? '').trim(),
         latency_ms: Math.max(1, Date.now() - startedAt),
-        model,
+        model: activeModel,
         retried,
       };
     } catch (err) {
-      if (attempt < maxAttempts - 1 && isTransientError(err)) {
+      if (
+        allowTextFallback &&
+        !modelFallbackUsed &&
+        activeModel !== GEMINI_FALLBACK_MODEL &&
+        shouldFallbackModel(err)
+      ) {
+        modelFallbackUsed = true;
+        retried = true;
+        activeModel = GEMINI_FALLBACK_MODEL;
+        continue;
+      }
+      if (transientRetriesRemaining > 0 && isTransientError(err)) {
+        transientRetriesRemaining -= 1;
         retried = true;
         await new Promise((r) => setTimeout(r, 250));
         continue;
@@ -212,8 +271,6 @@ export async function callGemini(params: CallGeminiParams): Promise<CallGeminiRe
       throw err;
     }
   }
-
-  throw new Error('Gemini API call exhausted retries');
 }
 
 export async function checkGeminiHealth(forceRefresh = false): Promise<GeminiHealthStatus> {
@@ -229,7 +286,8 @@ export async function checkGeminiHealth(forceRefresh = false): Promise<GeminiHea
     return cachedHealth.value;
   }
 
-  if (!isGeminiConfigured()) {
+  const ai = getGeminiClient();
+  if (!isGeminiConfigured() || !ai) {
     const value: GeminiHealthStatus = {
       gemini: 'fallback',
       gemini_error: 'GEMINI_API_KEY is not configured in the server environment.',
@@ -245,12 +303,15 @@ export async function checkGeminiHealth(forceRefresh = false): Promise<GeminiHea
     return value;
   }
 
+  const probeStartedAt = Date.now();
+
   try {
+    // callGemini automatically falls back to GEMINI_FALLBACK_MODEL ('gemini-2.5-flash') on 404, 503/UNAVAILABLE, or timeout.
     const res = await callGemini({
       model: AGENT_MODEL,
       userParts: [{ text: '1' }],
       maxOutputTokens: 1,
-      timeoutMs: 4_000,
+      timeoutMs: GEMINI_HEALTH_PRIMARY_TIMEOUT_MS,
       retries: 0,
     });
     const ok = Boolean(res.text || res.response.candidates?.length);
@@ -270,24 +331,72 @@ export async function checkGeminiHealth(forceRefresh = false): Promise<GeminiHea
         };
     cachedHealth = {
       key: currentKey,
-      expiresAt: now + GEMINI_HEALTH_CACHE_TTL_MS,
+      expiresAt: Date.now() + GEMINI_HEALTH_CACHE_TTL_MS,
       value,
     };
     return value;
-  } catch (err) {
-    const value: GeminiHealthStatus = {
-      gemini: 'fallback',
-      gemini_error: err instanceof Error ? err.message : 'Gemini probe failed',
-      model: AGENT_MODEL,
-      latency_ms: null,
-      checked_at: new Date().toISOString(),
-    };
-    cachedHealth = {
-      key: currentKey,
-      expiresAt: now + GEMINI_HEALTH_CACHE_TTL_MS,
-      value,
-    };
-    return value;
+  } catch (primaryErr) {
+    // If the API key itself is invalid/unauthorized, report fallback immediately.
+    if (isAuthError(primaryErr)) {
+      const value: GeminiHealthStatus = {
+        gemini: 'fallback',
+        gemini_error:
+          primaryErr instanceof Error ? primaryErr.message : 'Gemini authentication failed',
+        model: AGENT_MODEL,
+        latency_ms: null,
+        checked_at: new Date().toISOString(),
+      };
+      cachedHealth = {
+        key: currentKey,
+        expiresAt: Date.now() + GEMINI_HEALTH_CACHE_TTL_MS,
+        value,
+      };
+      return value;
+    }
+
+    // Fallback lightweight probe (models.get on gemini-2.5-flash) within the 10s total probe budget
+    const remainingBudgetMs = Math.max(
+      2_000,
+      GEMINI_HEALTH_TIMEOUT_MS - (Date.now() - probeStartedAt),
+    );
+    try {
+      const modelMeta = await runWithTimeout(
+        (abortSignal) =>
+          ai.models.get({
+            model: GEMINI_FALLBACK_MODEL,
+            config: { abortSignal },
+          }),
+        remainingBudgetMs,
+      );
+      const value: GeminiHealthStatus = {
+        gemini: 'live',
+        model: modelMeta.name?.replace(/^models\//, '') || GEMINI_FALLBACK_MODEL,
+        latency_ms: Math.max(1, Date.now() - probeStartedAt),
+        checked_at: new Date().toISOString(),
+      };
+      cachedHealth = {
+        key: currentKey,
+        expiresAt: Date.now() + GEMINI_HEALTH_CACHE_TTL_MS,
+        value,
+      };
+      return value;
+    } catch (fallbackErr) {
+      const errToReport = fallbackErr ?? primaryErr;
+      const value: GeminiHealthStatus = {
+        gemini: 'fallback',
+        gemini_error:
+          errToReport instanceof Error ? errToReport.message : 'Gemini probe failed',
+        model: AGENT_MODEL,
+        latency_ms: null,
+        checked_at: new Date().toISOString(),
+      };
+      cachedHealth = {
+        key: currentKey,
+        expiresAt: Date.now() + GEMINI_HEALTH_CACHE_TTL_MS,
+        value,
+      };
+      return value;
+    }
   }
 }
 
