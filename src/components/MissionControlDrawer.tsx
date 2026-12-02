@@ -331,7 +331,8 @@ export function MissionControlDrawer({
                       <div className="flex items-center justify-between gap-2">
                         <span className={`text-[11px] font-bold uppercase ${statusBadgeColor}`}>
                           {effectiveStatus}
-                          {latestLog?.fallback && (
+                          {(latestLog?.fallback ||
+                            asRecord(latestLog?.decision_output)?.gemini_mode === 'fallback') && (
                             <span className="ml-1.5 rounded border border-[var(--volti-amber)]/45 bg-[var(--volti-amber)]/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--volti-amber)]">
                               local
                             </span>

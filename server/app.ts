@@ -656,9 +656,17 @@ async function handleAgentDispatch(
 ) {
   try {
     const out = await route_to_agent(agent_name, action, payload);
+    const usedGeminiFallback =
+      !isGeminiConfigured() ||
+      out.logs.some(
+        (l) =>
+          (l.decision_output as Record<string, unknown> | undefined)
+            ?.gemini_mode === 'fallback',
+      );
     res.json({
       status: 'done',
-      gemini_mode: isGeminiConfigured() ? 'live' : 'fallback',
+      gemini_mode: usedGeminiFallback ? 'fallback' : 'live',
+      storage_mode: getRepositoryStatus().mode,
       latency_ms: Date.now() - t0,
       result: out.result,
       logs: out.logs,

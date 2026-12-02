@@ -56,25 +56,25 @@ export function HeroBanner({
   return (
     <section
       aria-label="VOLTI overview"
-      className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-5 sm:p-7 space-y-5"
+      className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-4 sm:p-5 space-y-3.5"
     >
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div className="max-w-2xl space-y-2">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div className="max-w-2xl space-y-1.5">
           {isConnecting && (
             <div
               role="status"
               aria-live="polite"
-              className="inline-flex min-h-[28px] items-center gap-1.5 rounded-md border border-[var(--volti-amber)]/50 bg-[var(--volti-amber)]/10 px-2.5 py-1 text-xs font-semibold text-[var(--volti-amber)]"
+              className="inline-flex min-h-[26px] items-center gap-1.5 rounded-md border border-[var(--volti-amber)]/50 bg-[var(--volti-amber)]/10 px-2.5 py-0.5 text-xs font-semibold text-[var(--volti-amber)]"
             >
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
               <span>Connecting...</span>
             </div>
           )}
 
-          <h1 className="font-display text-3xl font-extrabold tracking-tight text-[var(--volti-ink)] sm:text-4xl text-balance">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-[var(--volti-ink)] sm:text-3xl text-balance">
             Your roof powers their ride.
           </h1>
-          <p className="text-sm leading-relaxed text-[var(--volti-ink-muted)] sm:text-base">
+          <p className="text-sm leading-snug text-[var(--volti-ink-muted)] sm:text-[15px]">
             Agents match e-bike riders with rooftop solar, check load-shedding, and lock a safe charging slot in seconds.
           </p>
         </div>
@@ -84,7 +84,7 @@ export function HeroBanner({
             type="button"
             disabled={demoActive}
             onClick={onRunDemo}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald-fill)] px-5 py-2.5 text-sm font-bold text-white whitespace-nowrap transition-opacity hover:opacity-95 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald-fill)] px-4 py-2 text-sm font-bold text-white whitespace-nowrap transition-opacity hover:opacity-95 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
           >
             <Play className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Run 3-minute demo</span>
@@ -94,7 +94,7 @@ export function HeroBanner({
             type="button"
             disabled={isBusyPhoto}
             onClick={onTryOnePhoto}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-4 py-2.5 text-sm font-bold text-[var(--volti-ink)] whitespace-nowrap transition-colors hover:border-[var(--volti-emerald)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-4 py-2 text-sm font-bold text-[var(--volti-ink)] whitespace-nowrap transition-colors hover:border-[var(--volti-emerald)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
           >
             <Camera className="h-4 w-4 shrink-0 text-[var(--volti-emerald)]" aria-hidden="true" />
             <span>Try one photo</span>
@@ -102,16 +102,16 @@ export function HeroBanner({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 border-t border-[var(--volti-border)] pt-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 border-t border-[var(--volti-border)] pt-3 lg:grid-cols-4">
         {metricCards.map((card) => (
           <div
             key={card.label}
-            className="rounded-lg border border-[var(--volti-border)] bg-[var(--volti-bg)] px-3.5 py-3"
+            className="rounded-lg border border-[var(--volti-border)] bg-[var(--volti-bg)] px-3 py-2"
           >
             <p className="text-xs font-medium text-[var(--volti-ink-muted)]">
               {card.label}
             </p>
-            <p className={`mt-1 font-mono-tabular text-xl font-extrabold sm:text-2xl ${card.tone}`}>
+            <p className={`mt-0.5 font-mono-tabular text-lg font-extrabold sm:text-xl ${card.tone}`}>
               {card.value}
             </p>
           </div>

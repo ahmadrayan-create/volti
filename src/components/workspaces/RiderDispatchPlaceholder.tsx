@@ -50,7 +50,7 @@ export function RiderDispatchWorkspace({
   };
 
   return (
-    <div dir={language === 'ur' ? 'rtl' : 'ltr'} className="space-y-6">
+    <div dir={language === 'ur' ? 'rtl' : 'ltr'} className="space-y-4">
       <HeroBanner
         metrics={heroMetrics}
         isConnecting={isConnecting}
@@ -64,17 +64,17 @@ export function RiderDispatchWorkspace({
         onTryOnePhoto={handleTryOnePhoto}
       />
 
-      <div ref={composerRef} className="scroll-mt-20 space-y-6">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div ref={composerRef} className="scroll-mt-20 space-y-3">
+        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-semibold text-[var(--volti-emerald)]">
               {t.wsAKicker}
             </p>
-            <h2 className="font-display text-xl font-bold tracking-tight text-[var(--volti-ink)] sm:text-2xl text-balance">
+            <h2 className="font-display text-lg font-bold tracking-tight text-[var(--volti-ink)] sm:text-xl text-balance">
               {t.wsATitle}
             </h2>
           </div>
-          <p className="text-sm text-[var(--volti-ink-muted)]">{t.wsASubtitle}</p>
+          <p className="text-xs sm:text-sm text-[var(--volti-ink-muted)]">{t.wsASubtitle}</p>
         </div>
 
         <RequestComposer

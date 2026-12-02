@@ -91,7 +91,9 @@ export function TelemetryInspector({ logs }: TelemetryInspectorProps) {
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-mono-tabular font-bold text-[var(--volti-emerald)]">
                   {log.agent_name} · {log.tool_called}()
-                  {log.fallback && (
+                  {(log.fallback ||
+                    (log.decision_output as Record<string, unknown> | undefined)?.gemini_mode ===
+                      'fallback') && (
                     <span className="ml-1.5 rounded border border-[var(--volti-amber)]/40 bg-[var(--volti-amber)]/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--volti-amber)]">
                       local
                     </span>

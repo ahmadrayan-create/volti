@@ -90,8 +90,7 @@ const EXACT_CREDIT_USAGE_DEFAULT =
   'Gemini API (agent reasoning, speech-to-text, Urdu voice) billed to the Google Cloud project linked to our redeemed credits. Hosting on Vercel. Database on Supabase.';
 
 const ENV_DEPLOYED_URL =
-  import.meta.env.VITE_DEPLOYED_URL ||
-  (typeof window !== 'undefined' ? window.location.origin : 'https://voltiev.vercel.app');
+  import.meta.env.VITE_DEPLOYED_URL || 'https://voltiev.vercel.app';
 
 const DEFAULT_SUBMISSION: SubmissionChecklistState = {
   githubUrl: '',

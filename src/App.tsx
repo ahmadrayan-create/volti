@@ -83,6 +83,18 @@ export default function App() {
   }, []);
 
   const handleLogsAppended = useCallback((newLogs: AgentExecutionLog[]) => {
+    if (newLogs.some((l) => l.fallback)) {
+      setStorageMode('in_memory_fallback');
+    }
+    if (
+      newLogs.some(
+        (l) =>
+          (l.decision_output as Record<string, unknown> | undefined)
+            ?.gemini_mode === 'fallback',
+      )
+    ) {
+      setGeminiMode('fallback');
+    }
     setLogs((prev) => {
       const existingIds = new Set(prev.map((l) => l.id));
       const uniqueNew = newLogs.filter((l) => !existingIds.has(l.id));
@@ -376,7 +388,7 @@ export default function App() {
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 space-y-4 px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
         {demo.isClosingSummaryBeat && (
           <DemoClosingSummaryCard
             metrics={demo.closingSummaryMetrics}
