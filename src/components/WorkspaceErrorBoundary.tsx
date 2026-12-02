@@ -64,7 +64,7 @@ export class WorkspaceErrorBoundary extends Component<
           <button
             type="button"
             onClick={this.handleRetry}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--volti-emerald)] px-4 py-2 text-xs font-bold text-white transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--volti-emerald-fill)] px-4 py-2 text-xs font-bold text-white transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
           >
             <RotateCcw className="h-4 w-4" aria-hidden="true" />
             <span>Retry This Step</span>

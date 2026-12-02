@@ -180,6 +180,11 @@ export function SmartSocketCard({
           </p>
           <span className="font-mono-tabular text-xs font-bold uppercase text-[var(--volti-emerald)]">
             Status: {session.status} · Session {session.id.slice(0, 8)}
+            {session.fallback && (
+              <span className="ml-1.5 rounded border border-[var(--volti-amber)]/40 bg-[var(--volti-amber)]/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--volti-amber)]">
+                local
+              </span>
+            )}
           </span>
         </div>
 
@@ -216,7 +221,7 @@ export function SmartSocketCard({
         </div>
 
         {thermalDerated && (
-          <div className="inline-flex items-center gap-2 rounded-lg border border-[var(--volti-amber)] bg-[var(--volti-amber)]/15 px-3 py-2 text-xs font-bold text-[var(--volti-amber)]">
+          <div className="inline-flex items-center gap-2 rounded-lg border border-[var(--volti-amber)] bg-[var(--volti-amber)]/15 px-3 py-2 font-mono-tabular text-xs font-bold text-[var(--volti-amber)]">
             <ThermometerSun className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
               Heat Derated: {originalMaxAmps}A → {safeMaxAmps}A
@@ -298,7 +303,7 @@ export function SmartSocketCard({
             <button
               type="submit"
               disabled={isBusy || pinInput.length !== 4}
-              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald)] px-6 py-3 text-sm font-bold text-white whitespace-nowrap disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald-fill)] px-6 py-3 text-sm font-bold text-white whitespace-nowrap disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
             >
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               <span>{t.verifyPinBtn}</span>
@@ -354,7 +359,7 @@ export function SmartSocketCard({
           <line x1="0" y1="40" x2="360" y2="40" stroke="currentColor" strokeOpacity="0.12" />
           <polyline
             fill="none"
-            stroke="#10b981"
+            stroke="var(--volti-emerald)"
             strokeWidth="2.2"
             points={waveformPoints}
           />
@@ -431,13 +436,13 @@ export function SmartSocketCard({
             <button
               type="button"
               onClick={() => playUrduBrief(urduBrief)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--volti-emerald)] px-2.5 py-1 text-xs font-bold text-[var(--volti-emerald)] whitespace-nowrap hover:bg-[var(--volti-emerald)]/10"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--volti-emerald)] px-3 py-1.5 text-xs font-bold text-[var(--volti-emerald)] whitespace-nowrap hover:bg-[var(--volti-emerald)]/10"
             >
               <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t.replayAudioBrief}</span>
             </button>
           </div>
-          <p dir="rtl" className="text-sm font-medium text-[var(--volti-ink)]">
+          <p dir="rtl" className="font-urdu text-sm font-medium text-[var(--volti-ink)]">
             {urduBrief.urdu_text}
           </p>
           <p className="text-xs text-[var(--volti-ink-muted)]">

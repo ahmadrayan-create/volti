@@ -14,9 +14,12 @@
   --volti-ink-muted: #475569;
   --volti-border: #cbd5e1;
   --volti-border-strong: #94a3b8;
-  --volti-emerald: #047857;
-  --volti-amber: #b45309;
-  --volti-crimson: #b91c1c;
+  --volti-emerald: #065f46;
+  --volti-emerald-fill: #065f46;
+  --volti-amber: #92400e;
+  --volti-crimson: #991b1b;
+  --volti-crimson-fill: #991b1b;
+  --volti-sky: #0369a1;
   color-scheme: light;
 }
 
@@ -29,8 +32,11 @@
   --volti-border: #1e293b;
   --volti-border-strong: #334155;
   --volti-emerald: #10b981;
+  --volti-emerald-fill: #047857;
   --volti-amber: #f59e0b;
-  --volti-crimson: #ef4444;
+  --volti-crimson: #f87171;
+  --volti-crimson-fill: #b91c1c;
+  --volti-sky: #38bdf8;
   color-scheme: dark;
 }
 
@@ -43,8 +49,22 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  [dir='rtl'] {
+  [dir='rtl'],
+  .font-urdu {
     font-family: 'Noto Nastaliq Urdu', 'DM Sans', system-ui, sans-serif;
+    line-height: 1.9;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [role='button']:focus-visible,
+  [role='radio']:focus-visible,
+  [role='switch']:focus-visible {
+    outline: 2px solid var(--volti-emerald);
+    outline-offset: 2px;
   }
 }
 

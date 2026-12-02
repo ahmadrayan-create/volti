@@ -5,6 +5,13 @@ import {
   type Part,
 } from '@google/genai';
 import {
+  COMMERCIAL_EV_TARIFF_PKR,
+  HOST_MAX_TARIFF_PKR,
+  HOST_SHARE_RATE,
+  NEPRA_NET_BILLING_PKR,
+  THERMAL_DERATING_THRESHOLD_C,
+} from '../config';
+import {
   GEMINI_REASONING_MODEL,
   GEMINI_TRANSCRIBE_MODEL,
   GEMINI_TTS_MODEL,
@@ -126,8 +133,8 @@ export interface HostLedgerQueryResult {
   };
 }
 
-const NEPRA_BUYBACK_PKR = 8.13;
-const GRID_PEAK_EV_RATE_PKR = 54.0;
+const NEPRA_BUYBACK_PKR = NEPRA_NET_BILLING_PKR;
+const GRID_PEAK_EV_RATE_PKR = COMMERCIAL_EV_TARIFF_PKR;
 
 function stripDataUrlPrefix(b64: string): { mimeType: string; data: string } {
   const match = b64.match(/^data:([^;]+);base64,(.+)$/);
@@ -260,7 +267,7 @@ function estimateRangeFromSoc(
 
   const heatPenalty = ambientTempC >= 45 ? 0.86 : ambientTempC >= 40 ? 0.93 : 1;
   const range_km = Number(((socPct / 100) * fullRangeKm * heatPenalty).toFixed(1));
-  const safe_max_amps = swelling ? 6 : ambientTempC >= 42 ? 9 : 15;
+  const safe_max_amps = swelling ? 6 : ambientTempC >= THERMAL_DERATING_THRESHOLD_C ? 9 : 15;
   const targetSoc = Math.max(socPct, 85);
   const kwh_needed_to_85 = Number(
     Math.max(0.35, ((targetSoc - socPct) / 100) * packKwh).toFixed(2),
@@ -848,7 +855,7 @@ export async function runAgent2Arbitrage(payload: {
         : feederStatus === 'scheduled_outage'
           ? 22
           : 0;
-    const priceComponent = Math.max(0, 42 - host.price_per_kwh_pkr);
+    const priceComponent = Math.max(0, HOST_MAX_TARIFF_PKR - host.price_per_kwh_pkr);
     const detourPenalty = detour_km * 3.2;
     const net_arbitrage_score = Number(
       Math.max(
@@ -1104,7 +1111,7 @@ export async function runAgent2HostLedgerQuery(payload: {
           : s.status === 'completed'
             ? s.allocated_kwh
             : 0;
-      return acc + kwh * (s.rate_pkr || host.price_per_kwh_pkr) * 0.85;
+      return acc + kwh * (s.rate_pkr || host.price_per_kwh_pkr) * HOST_SHARE_RATE;
     }, 0);
     const nepraEquivalent = totalKwh * NEPRA_BUYBACK_PKR;
     const deltaPkr = Math.max(0, voltiEarnings - nepraEquivalent);

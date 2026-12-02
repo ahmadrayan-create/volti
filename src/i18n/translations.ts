@@ -1,4 +1,14 @@
+import {
+  COMMERCIAL_EV_TARIFF_PKR,
+  HOST_SHARE_RATE,
+  NEPRA_NET_BILLING_PKR,
+  PLATFORM_FEE_RATE,
+} from '../../lib/config';
+
 export type VoltiLanguage = 'en' | 'ur' | 'roman';
+
+const HOST_SHARE_PCT = Math.round(HOST_SHARE_RATE * 100);
+const PLATFORM_FEE_PCT = Math.round(PLATFORM_FEE_RATE * 100);
 
 export interface VoltiTranslationSet {
   navDispatch: string;
@@ -237,7 +247,7 @@ const EN: VoltiTranslationSet = {
 
   wsBKicker: 'Workspace B · Smart Socket Digital Twin',
   wsBTitle: 'Escrow State Machine & Chaos Recovery',
-  escrowSplitTag: '85% Host / 15% Platform Escrow',
+  escrowSplitTag: `${HOST_SHARE_PCT}% Host / ${PLATFORM_FEE_PCT}% Platform Escrow`,
   newSessionBtn: 'Reset Socket',
   noSessionTitle: 'No Active Smart Socket Session',
   noSessionDesc:
@@ -257,8 +267,8 @@ const EN: VoltiTranslationSet = {
   liveTelemetryTitle: 'Live 230V AC Waveform & Thermal Telemetry',
   deliveryProgress: 'Energy Delivery Progress',
   totalEscrowLocked: 'Total Escrow Locked',
-  hostPayoutSplit: 'Host Payout (85%)',
-  platformFeeSplit: 'Platform Fee (15%)',
+  hostPayoutSplit: `Host Payout (${HOST_SHARE_PCT}%)`,
+  platformFeeSplit: `Platform Fee (${PLATFORM_FEE_PCT}%)`,
   chargingCompletedTitle: 'Session Completed & Escrow Settled',
   sessionRefundedTitle: 'Session Safely Halted & Refunded',
   agent3BriefTitle: 'Agent 3 Rider Brief',
@@ -275,7 +285,7 @@ const EN: VoltiTranslationSet = {
 
   wsCKicker: 'Workspace C · Rooftop Producer Economics',
   wsCTitle: 'Solar Homeowner & Campus Host Portal',
-  nepraBaselineTag: 'NEPRA 2026 Net-Billing Buyback: Rs 8.13/kWh',
+  nepraBaselineTag: `NEPRA 2026 Net-Billing Buyback: Rs ${NEPRA_NET_BILLING_PKR}/kWh`,
   hostSwitcherLabel: 'Active Solar Host Identity (8 Seeded Nodes)',
   outletControlTitle: 'Smart Outlet Control & Tariff',
   availabilityLabel: 'Socket Availability',
@@ -283,7 +293,7 @@ const EN: VoltiTranslationSet = {
   offlineStatus: 'Paused by Host',
   tariffSliderLabel: 'Your EV Charging Tariff (Rs/kWh)',
   nepraDeltaPrefix: 'You earn',
-  nepraDeltaSuffix: 'more than selling surplus back to DISCO at Rs 8.13/kWh.',
+  nepraDeltaSuffix: `more than selling surplus back to DISCO at Rs ${NEPRA_NET_BILLING_PKR}/kWh.`,
   inverterClassLabel: 'Inverter Resilience Class',
   hybridBadgeText: 'Hybrid Battery Storage · Immune to Shedding',
   gridTiedBadgeText: 'Grid-Tied Only · Drops During Outages',
@@ -296,13 +306,13 @@ const EN: VoltiTranslationSet = {
     'Query real settled earnings in English, Roman Urdu, or Urdu script.',
   ledgerAskBtn: 'Ask Ledger',
   ledgerAskingBtn: 'Querying…',
-  ledgerVoltiTotal: 'VOLTI Payout (85%)',
+  ledgerVoltiTotal: `VOLTI Payout (${HOST_SHARE_PCT}%)`,
   ledgerNepraEq: 'NEPRA Buyback Eq.',
   ledgerNetDelta: 'Net Arbitrage Gain',
   ledgerSessionsCounted: 'Settled Sessions',
-  nepraChartTitle: 'NEPRA Rs 8.13 vs. VOLTI P2P Arbitrage Spread',
-  nepraChartSubtitle: 'Per-kWh producer upside vs. EV rider savings against Rs 54/kWh peak',
-  nepraChartFootnote: '85% goes directly to the solar host; 15% covers VOLTI escrow & routing.',
+  nepraChartTitle: `NEPRA Rs ${NEPRA_NET_BILLING_PKR} vs. VOLTI P2P Arbitrage Spread`,
+  nepraChartSubtitle: `Per-kWh producer upside vs. Public EV charger retail (reported, Nov 2026) at Rs ${COMMERCIAL_EV_TARIFF_PKR}/kWh`,
+  nepraChartFootnote: `${HOST_SHARE_PCT}% goes directly to the solar host; ${PLATFORM_FEE_PCT}% covers VOLTI escrow & routing.`,
   demandInsightsTitle: 'Demand & Settlement Insights',
   rsAboveNepraLabel: 'Cumulative Earned Above NEPRA Rate',
   breakerChecksPassedLabel: 'Breaker Safety Checks Passed',

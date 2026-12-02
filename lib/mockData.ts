@@ -7,6 +7,29 @@ import type {
   SolarHostWithFeeder,
 } from './types';
 
+function formatKarachiIsoOffset(minutesFromNow: number): string {
+  const pktOffsetMs = 5 * 60 * 60 * 1000;
+  const pktTarget = new Date(Date.now() + minutesFromNow * 60_000 + pktOffsetMs);
+  const year = pktTarget.getUTCFullYear();
+  const month = String(pktTarget.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(pktTarget.getUTCDate()).padStart(2, '0');
+  const hour = String(pktTarget.getUTCHours()).padStart(2, '0');
+  const minute = String(pktTarget.getUTCMinutes()).padStart(2, '0');
+  const second = String(pktTarget.getUTCSeconds()).padStart(2, '0');
+  return `${year}-${month}-${day}T${hour}:${minute}:${second}+05:00`;
+}
+
+export function computeMepcoF14OutageWindow(baseMs = Date.now()): {
+  outage_window_start: string;
+  outage_window_end: string;
+} {
+  const deltaMin = Math.round((baseMs - Date.now()) / 60_000);
+  return {
+    outage_window_start: formatKarachiIsoOffset(deltaMin + 15),
+    outage_window_end: formatKarachiIsoOffset(deltaMin + 135),
+  };
+}
+
 function isoOffsetMinutes(minutesFromNow: number): string {
   return new Date(Date.now() + minutesFromNow * 60_000).toISOString();
 }
@@ -27,8 +50,7 @@ export const SEED_DISCO_FEEDERS: DiscoFeeder[] = [
     disco_name: 'MEPCO',
     zone_name: 'Bosan Road & Gate 2 Residential Sector',
     current_status: 'online',
-    outage_window_start: isoOffsetMinutes(20),
-    outage_window_end: isoOffsetMinutes(140),
+    ...computeMepcoF14OutageWindow(),
     ambient_temp_c: 46.1,
     updated_at: new Date().toISOString(),
   },
@@ -176,7 +198,7 @@ export const SEED_SOLAR_HOSTS: SolarHost[] = [
     connector_type: '3pin_15a',
     solar_surplus_kw: 4.5,
     battery_backup_kwh: 0,
-    price_per_kwh_pkr: 21,
+    price_per_kwh_pkr: 24,
     max_safe_amps: 12,
     earthing_verified: false,
     is_available: true,

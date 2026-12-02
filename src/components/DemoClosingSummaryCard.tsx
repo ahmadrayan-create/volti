@@ -88,7 +88,7 @@ export function DemoClosingSummaryCard({
         <button
           type="button"
           onClick={onOpenJudgeProof}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--volti-emerald)] px-4 py-2 text-xs font-bold text-white"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--volti-emerald-fill)] px-4 py-2 text-xs font-bold text-white"
         >
           <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
           <span>Open Judge Proof Mode (/judge-proof)</span>

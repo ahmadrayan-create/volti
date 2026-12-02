@@ -10,6 +10,12 @@ import {
   ShieldCheck,
   Zap,
 } from 'lucide-react';
+import {
+  HOST_MAX_TARIFF_PKR,
+  HOST_MIN_TARIFF_PKR,
+  HOST_SHARE_RATE,
+  NEPRA_NET_BILLING_PKR,
+} from '../../lib/config';
 import type { HostLedgerQueryResult } from '../../lib/agents/orchestratorRunner';
 import type { AgentName, AgentStepStatus } from '../../lib/agents/types';
 import type {
@@ -35,7 +41,7 @@ interface HostPortalProps {
   ) => void;
 }
 
-const NEPRA_RATE = 8.13;
+const NEPRA_RATE = NEPRA_NET_BILLING_PKR;
 
 const PLACEHOLDER_QUESTIONS = [
   'How much extra did I earn this week vs. selling to MEPCO?',
@@ -140,7 +146,10 @@ export function HostPortal({
 
   const handleRateChange = (nextRateRaw: number) => {
     if (!selectedHost || Number.isNaN(nextRateRaw)) return;
-    const clamped = Math.min(45, Math.max(8.5, Number(nextRateRaw.toFixed(2))));
+    const clamped = Math.min(
+      HOST_MAX_TARIFF_PKR,
+      Math.max(HOST_MIN_TARIFF_PKR, Number(nextRateRaw.toFixed(2))),
+    );
     setDraftRate(clamped);
     onHostUpdated({ ...selectedHost, price_per_kwh_pkr: clamped });
   };
@@ -267,7 +276,7 @@ export function HostPortal({
               {storageMode === 'supabase'
                 ? 'Supabase Postgres'
                 : storageMode === 'in_memory_fallback'
-                  ? 'Local Fallback Store'
+                  ? 'Local demo data · not shared between visitors'
                   : 'Loading'}
             </span>
           </p>
@@ -341,7 +350,7 @@ export function HostPortal({
                 disabled={isSavingOutlet}
                 className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-bold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)] ${
                   selectedHost.is_available
-                    ? 'bg-[var(--volti-emerald)] text-white'
+                    ? 'bg-[var(--volti-emerald-fill)] text-white'
                     : 'border border-[var(--volti-crimson)] bg-[var(--volti-crimson)]/15 text-[var(--volti-crimson)]'
                 }`}
               >
@@ -368,8 +377,8 @@ export function HostPortal({
                   <input
                     id="host-tariff-number"
                     type="number"
-                    min={9}
-                    max={45}
+                    min={HOST_MIN_TARIFF_PKR}
+                    max={HOST_MAX_TARIFF_PKR}
                     step={0.5}
                     value={draftRate}
                     aria-label={t.tariffSliderLabel}
@@ -383,8 +392,8 @@ export function HostPortal({
               <input
                 id="host-tariff-slider"
                 type="range"
-                min={9}
-                max={42}
+                min={HOST_MIN_TARIFF_PKR}
+                max={HOST_MAX_TARIFF_PKR}
                 step={0.5}
                 value={draftRate}
                 onChange={(e) => handleRateChange(Number(e.target.value))}
@@ -518,7 +527,7 @@ export function HostPortal({
               <button
                 type="submit"
                 disabled={isQueryingLedger || !ledgerQuestion.trim()}
-                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald)] px-5 py-2.5 text-sm font-bold text-white whitespace-nowrap shrink-0 transition-opacity hover:opacity-95 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald-fill)] px-5 py-2.5 text-sm font-bold text-white whitespace-nowrap shrink-0 transition-opacity hover:opacity-95 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
               >
                 {isQueryingLedger ? (
                   <>
@@ -535,20 +544,26 @@ export function HostPortal({
             </form>
 
             <div className="flex flex-wrap gap-2">
-              {QUICK_LEDGER_PROMPTS.map((sampleQ) => (
-                <button
-                  key={sampleQ}
-                  type="button"
-                  disabled={isQueryingLedger}
-                  onClick={() => {
-                    setLedgerQuestion(sampleQ);
-                    void handleRunLedgerQuery(sampleQ);
-                  }}
-                  className="min-h-[44px] rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 py-1.5 text-left text-xs font-medium text-[var(--volti-ink)] transition-colors hover:border-[var(--volti-emerald)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
-                >
-                  “{sampleQ}”
-                </button>
-              ))}
+              {QUICK_LEDGER_PROMPTS.map((sampleQ) => {
+                const isUrduScript = /[\u0600-\u06FF]/.test(sampleQ);
+                return (
+                  <button
+                    key={sampleQ}
+                    type="button"
+                    dir={isUrduScript ? 'rtl' : 'ltr'}
+                    disabled={isQueryingLedger}
+                    onClick={() => {
+                      setLedgerQuestion(sampleQ);
+                      void handleRunLedgerQuery(sampleQ);
+                    }}
+                    className={`min-h-[44px] rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 py-1.5 text-left text-xs font-medium text-[var(--volti-ink)] transition-colors hover:border-[var(--volti-emerald)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)] ${
+                      isUrduScript ? 'font-urdu text-right' : ''
+                    }`}
+                  >
+                    “{sampleQ}”
+                  </button>
+                );
+              })}
             </div>
 
             {ledgerError && (
@@ -559,7 +574,12 @@ export function HostPortal({
 
             {ledgerResult && (
               <div className="space-y-3 rounded-xl border border-[var(--volti-emerald)]/45 bg-[var(--volti-bg)] p-4">
-                <p className="text-sm font-medium leading-relaxed text-[var(--volti-ink)]">
+                <p
+                  dir={/[\u0600-\u06FF]/.test(ledgerResult.answer_text) ? 'rtl' : 'ltr'}
+                  className={`text-sm font-medium leading-relaxed text-[var(--volti-ink)] ${
+                    /[\u0600-\u06FF]/.test(ledgerResult.answer_text) ? 'font-urdu' : ''
+                  }`}
+                >
                   {ledgerResult.answer_text}
                 </p>
 
@@ -630,7 +650,7 @@ export function HostPortal({
                   +Rs {cumulativeEarnedAboveNepra.toFixed(2)}
                 </p>
                 <p className="mt-1 text-[11px] text-[var(--volti-ink-muted)]">
-                  Σ (rate − Rs 8.13) × delivered_kwh ({completedHostSessions.length} settled/live)
+                  Σ (rate − Rs {NEPRA_NET_BILLING_PKR}) × delivered_kwh ({completedHostSessions.length} settled)
                 </p>
               </div>
 
@@ -678,7 +698,7 @@ export function HostPortal({
                             ? sess.allocated_kwh
                             : sess.delivered_kwh;
                         const gross = effectiveKwh * sess.rate_pkr;
-                        const hostPayout = gross * 0.85;
+                        const hostPayout = gross * HOST_SHARE_RATE;
                         const statusColor =
                           sess.status === 'completed' || sess.status === 'active'
                             ? 'text-[var(--volti-emerald)]'
@@ -688,7 +708,12 @@ export function HostPortal({
                         return (
                           <tr key={sess.id} className="bg-[var(--volti-bg)]">
                             <td className="px-4 py-3 font-mono-tabular font-semibold text-[var(--volti-ink)]">
-                              #{sess.unlock_pin} · {sess.id.slice(0, 6)}
+                              <span>#{sess.unlock_pin} · {sess.id.slice(0, 6)}</span>
+                              {sess.fallback && (
+                                <span className="ml-1.5 rounded border border-[var(--volti-amber)]/40 bg-[var(--volti-amber)]/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--volti-amber)]">
+                                  local
+                                </span>
+                              )}
                             </td>
                             <td className={`px-4 py-3 font-bold uppercase ${statusColor}`}>
                               {sess.status}

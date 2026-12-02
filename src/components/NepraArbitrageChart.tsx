@@ -1,3 +1,8 @@
+import {
+  COMMERCIAL_EV_TARIFF_PKR,
+  HOST_SHARE_RATE,
+  NEPRA_NET_BILLING_PKR,
+} from '../../lib/config';
 import { useVoltiPreferences } from '../contexts/VoltiPreferencesContext';
 
 interface NepraArbitrageChartProps {
@@ -5,27 +10,26 @@ interface NepraArbitrageChartProps {
   hostName: string;
 }
 
-const NEPRA_BUYBACK_PKR = 8.13;
-const GRID_PEAK_EV_PKR = 54.0;
-
 export function NepraArbitrageChart({
   voltiRatePkr,
   hostName,
 }: NepraArbitrageChartProps) {
   const { t } = useVoltiPreferences();
-  const hostNetPkr = Number((voltiRatePkr * 0.85).toFixed(2));
-  const riderSavedPkr = Number(Math.max(0, GRID_PEAK_EV_PKR - voltiRatePkr).toFixed(2));
-  const maxScale = 60;
+  const hostNetPkr = Number((voltiRatePkr * HOST_SHARE_RATE).toFixed(2));
+  const riderSavedPkr = Number(
+    Math.max(0, COMMERCIAL_EV_TARIFF_PKR - voltiRatePkr).toFixed(2),
+  );
+  const maxScale = Math.max(100, COMMERCIAL_EV_TARIFF_PKR + 10);
 
   const bars = [
     {
       label: 'NEPRA Buyback',
-      value: NEPRA_BUYBACK_PKR,
+      value: NEPRA_NET_BILLING_PKR,
       color: '#64748b',
       sub: 'DISCO Net-Billing',
     },
     {
-      label: 'Host Net (85%)',
+      label: `Host Net (${Math.round(HOST_SHARE_RATE * 100)}%)`,
       value: hostNetPkr,
       color: '#10b981',
       sub: hostName.split('—')[0].trim(),
@@ -37,8 +41,8 @@ export function NepraArbitrageChart({
       sub: 'Rider Pays',
     },
     {
-      label: 'Grid Peak EV',
-      value: GRID_PEAK_EV_PKR,
+      label: 'Public EV charger retail (reported, Nov 2026)',
+      value: COMMERCIAL_EV_TARIFF_PKR,
       color: '#f59e0b',
       sub: 'Commercial Fast',
     },

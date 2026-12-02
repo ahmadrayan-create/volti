@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { THERMAL_DERATING_THRESHOLD_C } from '../../lib/config';
 import type {
   ArbitrageRouteResult,
   UrduBriefResult,
@@ -54,6 +55,7 @@ export const SAMPLE_PHOTO_PRESETS: SamplePhotoPreset[] = [
 export const URDU_VOICE_PRESETS = [
   'Air University Multan se Bosan Road jana hai, battery 16% reh gayi hai',
   'Gulgasht mein hybrid solar charger chahiye, load-shedding ka khatra na ho',
+  'Bosan Road jana hai, E-Bike 16% par hai aur feeder outage ka khatra hai',
 ];
 
 export interface NodeTelemetry {
@@ -71,16 +73,8 @@ const INITIAL_NODES: ActiveNodesMap = {
   agent_3_escrow_guardian: { status: 'idle', latency_ms: null, rawPayload: null },
 };
 
-function getPktDemoTimestamp(hour: number, minute: number): string {
-  const now = new Date();
-  const pktOffsetMs = 5 * 60 * 60 * 1000;
-  const pktNow = new Date(now.getTime() + pktOffsetMs);
-  const year = pktNow.getUTCFullYear();
-  const month = String(pktNow.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(pktNow.getUTCDate()).padStart(2, '0');
-  const hh = String(hour).padStart(2, '0');
-  const mm = String(minute).padStart(2, '0');
-  return new Date(`${year}-${month}-${day}T${hh}:${mm}:00+05:00`).toISOString();
+function getCurrentIsoTimestamp(): string {
+  return new Date().toISOString();
 }
 
 async function imageUrlToBase64(url: string): Promise<{ base64: string; mimeType: string }> {
@@ -126,7 +120,7 @@ export function useVoltiDispatch(
 
   const [ambientTempC, setAmbientTempC] = useState<number>(46);
   const [scenarioClockIso, setScenarioClockIso] = useState<string>(() =>
-    getPktDemoTimestamp(13, 15),
+    getCurrentIsoTimestamp(),
   );
 
   const [visionResult, setVisionResult] = useState<VisionToolResult | null>(null);
@@ -158,7 +152,7 @@ export function useVoltiDispatch(
             ? 85
             : 65;
       const range_km = Number(((clampedSoc / 100) * fullRange).toFixed(1));
-      const safe_max_amps = ambientTempC >= 42 ? 10 : 16;
+      const safe_max_amps = ambientTempC >= THERMAL_DERATING_THRESHOLD_C ? 10 : 16;
       const targetSoc = Math.max(clampedSoc, 85);
       const kwh_needed_to_85 = Number(
         Math.max(0.35, ((targetSoc - clampedSoc) / 100) * packKwh).toFixed(2),
@@ -291,7 +285,7 @@ export function useVoltiDispatch(
   }, []);
 
   const applyDemoPreset = useCallback(
-    (presetType: 'standard_arbitrage' | 'extreme_heat') => {
+    (presetType: 'standard_arbitrage' | 'extreme_heat' | 'chaos_outage') => {
       setErrorMessage(null);
       setFailedStage(null);
       setStage('idle');
@@ -307,31 +301,62 @@ export function useVoltiDispatch(
       setActiveNodes(INITIAL_NODES);
 
       if (presetType === 'standard_arbitrage') {
-        selectPhotoPreset(SAMPLE_PHOTO_PRESETS[0]);
+        const p = SAMPLE_PHOTO_PRESETS[0];
+        selectPhotoPreset(p);
         setVehicleClass('E-Bike');
         setVoiceTranscript(URDU_VOICE_PRESETS[0]);
         setAmbientTempC(46);
-        setScenarioClockIso(getPktDemoTimestamp(13, 15));
-      } else {
-        selectPhotoPreset(SAMPLE_PHOTO_PRESETS[1]);
+        setScenarioClockIso(getCurrentIsoTimestamp());
+        return {
+          photoUrl: p.imageUrl,
+          vehicleClass: 'E-Bike' as VehicleClass,
+          voiceTranscript: URDU_VOICE_PRESETS[0],
+          ambientTempC: 46,
+        };
+      }
+      if (presetType === 'extreme_heat') {
+        const p = SAMPLE_PHOTO_PRESETS[1];
+        selectPhotoPreset(p);
         setVehicleClass('E-Rickshaw-Loader');
         setVoiceTranscript(URDU_VOICE_PRESETS[1]);
         setAmbientTempC(46);
-        setScenarioClockIso(getPktDemoTimestamp(13, 30));
+        setScenarioClockIso(getCurrentIsoTimestamp());
+        return {
+          photoUrl: p.imageUrl,
+          vehicleClass: 'E-Rickshaw-Loader' as VehicleClass,
+          voiceTranscript: URDU_VOICE_PRESETS[1],
+          ambientTempC: 46,
+        };
       }
+      const p = SAMPLE_PHOTO_PRESETS[2];
+      selectPhotoPreset(p);
+      setVehicleClass('E-Bike');
+      setVoiceTranscript(URDU_VOICE_PRESETS[2]);
+      setAmbientTempC(46);
+      setScenarioClockIso(getCurrentIsoTimestamp());
+      return {
+        photoUrl: p.imageUrl,
+        vehicleClass: 'E-Bike' as VehicleClass,
+        voiceTranscript: URDU_VOICE_PRESETS[2],
+        ambientTempC: 46,
+      };
     },
     [selectPhotoPreset],
   );
 
-  const getActiveImagePayload = useCallback(async () => {
-    if (uploadedImageDataUrl) {
-      return { base64: uploadedImageDataUrl, mimeType: uploadedMimeType };
-    }
-    if (!photoPreviewUrl) {
-      throw new Error('Please upload a dashboard photo or select a preset first.');
-    }
-    return imageUrlToBase64(photoPreviewUrl);
-  }, [photoPreviewUrl, uploadedImageDataUrl, uploadedMimeType]);
+  const getActiveImagePayload = useCallback(
+    async (photoUrlOverride?: string) => {
+      if (!photoUrlOverride && uploadedImageDataUrl) {
+        return { base64: uploadedImageDataUrl, mimeType: uploadedMimeType };
+      }
+      const targetUrl = photoUrlOverride ?? photoPreviewUrl;
+      if (!targetUrl) {
+        throw new Error('Please upload a dashboard photo or select a preset first.');
+      }
+      return imageUrlToBase64(targetUrl);
+    },
+    [photoPreviewUrl, uploadedImageDataUrl, uploadedMimeType],
+  );
 
   const analyzeVisionOnly = useCallback(async () => {
     setErrorMessage(null);
@@ -440,7 +465,27 @@ export function useVoltiDispatch(
   );
 
   const runDispatch = useCallback(
-    async (options?: { manualSocOverride?: number }) => {
+    async (options?: {
+      manualSocOverride?: number;
+      presetOverride?: {
+        photoUrl: string;
+        vehicleClass: VehicleClass;
+        voiceTranscript: string;
+        ambientTempC: number;
+      };
+    }): Promise<{
+      success: boolean;
+      logs: AgentExecutionLog[];
+      arbitrageResult: ArbitrageRouteResult | null;
+      urduBrief: UrduBriefResult | null;
+      error?: string;
+    }> => {
+      const effectiveVehicle = options?.presetOverride?.vehicleClass ?? vehicleClass;
+      const effectiveTranscript =
+        options?.presetOverride?.voiceTranscript ?? voiceTranscript;
+      const effectiveAmbient = options?.presetOverride?.ambientTempC ?? ambientTempC;
+      const effectivePhotoUrl = options?.presetOverride?.photoUrl;
+
       setErrorMessage(null);
       setFailedStage(null);
       setVoiceFallbackToast(null);
@@ -450,17 +495,21 @@ export function useVoltiDispatch(
       setBriefError(null);
       setActiveNodes(INITIAL_NODES);
 
+      const collectedLogs: AgentExecutionLog[] = [];
+      let resolvedArbitrage: ArbitrageRouteResult | null = null;
+      let resolvedBrief: UrduBriefResult | null = null;
       let currentStage: DispatchStage = 'vision_processing';
       try {
-        await callOrchestrator({
+        const initOut = await callOrchestrator({
           agent_name: 'agent_0_orchestrator',
           action: 'init',
           step_order: 0,
           payload: {
-            vehicle_model: vehicleClass,
-            origin_zone: voiceTranscript,
+            vehicle_model: effectiveVehicle,
+            origin_zone: effectiveTranscript,
           },
         });
+        collectedLogs.push(...initOut.logs);
 
         currentStage = 'vision_processing';
         setStage('vision_processing');
@@ -472,7 +521,7 @@ export function useVoltiDispatch(
           setVisionResult(resolvedVision);
         } else {
           try {
-            const img = await getActiveImagePayload();
+            const img = await getActiveImagePayload(effectivePhotoUrl);
             const visionOut = await callOrchestrator<VisionToolResult>({
               agent_name: 'agent_1_vision_voice',
               action: 'vision',
@@ -480,10 +529,11 @@ export function useVoltiDispatch(
               payload: {
                 image_base64: img.base64,
                 mime_type: img.mimeType,
-                vehicle_model: vehicleClass,
-                ambient_temp_c: ambientTempC,
+                vehicle_model: effectiveVehicle,
+                ambient_temp_c: effectiveAmbient,
               },
             });
+            collectedLogs.push(...visionOut.logs);
             resolvedVision = visionOut.result;
             setVisionResult(resolvedVision);
 
@@ -493,15 +543,30 @@ export function useVoltiDispatch(
               );
               setLowConfidenceVision(true);
               setStage('idle');
-              return;
+              return {
+                success: false,
+                logs: collectedLogs,
+                arbitrageResult: null,
+                urduBrief: null,
+                error: 'Low-confidence dashboard vision scan.',
+              };
             }
-          } catch {
+          } catch (visionErr) {
             setLowConfidenceVision(true);
             setManualSocPct(18);
             const fallbackVision = buildManualVisionResult(18);
             setVisionResult(fallbackVision);
             setStage('idle');
-            return;
+            return {
+              success: false,
+              logs: collectedLogs,
+              arbitrageResult: null,
+              urduBrief: null,
+              error:
+                visionErr instanceof Error
+                  ? visionErr.message
+                  : 'Dashboard vision scan failed.',
+            };
           }
         }
 
@@ -514,17 +579,18 @@ export function useVoltiDispatch(
             action: 'voice',
             step_order: 1,
             payload: {
-              audio_or_text: voiceTranscript,
-              audio_base64: recordedAudio?.base64,
-              audio_mime_type: recordedAudio?.mimeType,
+              audio_or_text: effectiveTranscript,
+              audio_base64: options?.presetOverride ? undefined : recordedAudio?.base64,
+              audio_mime_type: options?.presetOverride ? undefined : recordedAudio?.mimeType,
               detected_soc_pct: resolvedVision.soc_pct,
             },
           });
+          collectedLogs.push(...voiceOut.logs);
           resolvedVoice = voiceOut.result;
           setVoiceResult(resolvedVoice);
           setVoiceTranscript(resolvedVoice.raw_urdu_transcript);
         } catch {
-          const presetText = voiceTranscript.trim() || URDU_VOICE_PRESETS[0];
+          const presetText = effectiveTranscript.trim() || URDU_VOICE_PRESETS[0];
           resolvedVoice = buildFallbackVoiceResult(presetText);
           setVoiceTranscript(presetText);
           setVoiceResult(resolvedVoice);
@@ -537,7 +603,7 @@ export function useVoltiDispatch(
         setStage('triage_complete');
         const triageProfile = {
           rider_name: 'Multan EV Rider',
-          vehicle_model: vehicleClass,
+          vehicle_model: effectiveVehicle,
           battery_chemistry: resolvedVision.battery_chemistry,
           detected_soc_pct: resolvedVision.soc_pct,
           urgency_level:
@@ -573,6 +639,7 @@ export function useVoltiDispatch(
           savedRequest ?? {
             id: `local-req-${Date.now()}`,
             created_at: new Date().toISOString(),
+            fallback: true,
             ...triageProfile,
           },
         );
@@ -587,10 +654,12 @@ export function useVoltiDispatch(
             triage_profile: triageProfile,
             connector_type: resolvedVision.connector_type,
             current_timestamp: scenarioClockIso,
-            ambient_temp_c: ambientTempC,
+            ambient_temp_c: effectiveAmbient,
           },
         });
-        setArbitrageResult(arbOut.result);
+        collectedLogs.push(...arbOut.logs);
+        resolvedArbitrage = arbOut.result;
+        setArbitrageResult(resolvedArbitrage);
 
         const winnerHost =
           arbOut.result.ranked_hosts.find(
@@ -609,7 +678,9 @@ export function useVoltiDispatch(
                 language,
               },
             });
-            setUrduBrief(briefOut.result);
+            collectedLogs.push(...briefOut.logs);
+            resolvedBrief = briefOut.result;
+            setUrduBrief(resolvedBrief);
           } catch (ttsErr) {
             setBriefError(
               ttsErr instanceof Error ? ttsErr.message : 'Voice TTS generation unavailable',
@@ -618,10 +689,24 @@ export function useVoltiDispatch(
         }
 
         setStage('recommendation_ready');
+        return {
+          success: true,
+          logs: collectedLogs,
+          arbitrageResult: resolvedArbitrage,
+          urduBrief: resolvedBrief,
+        };
       } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Dispatch pipeline failed';
         setFailedStage(currentStage);
-        setErrorMessage(err instanceof Error ? err.message : 'Dispatch pipeline failed');
+        setErrorMessage(msg);
         setStage('error');
+        return {
+          success: false,
+          logs: collectedLogs,
+          arbitrageResult: resolvedArbitrage,
+          urduBrief: resolvedBrief,
+          error: msg,
+        };
       }
     },
     [
@@ -636,6 +721,14 @@ export function useVoltiDispatch(
       vehicleClass,
       voiceTranscript,
     ],
+  );
+
+  const applyAndRunPreset = useCallback(
+    async (presetType: 'standard_arbitrage' | 'extreme_heat' | 'chaos_outage') => {
+      const override = applyDemoPreset(presetType);
+      return runDispatch({ presetOverride: override });
+    },
+    [applyDemoPreset, runDispatch],
   );
 
   const setNodeStatus = useCallback(
@@ -686,6 +779,7 @@ export function useVoltiDispatch(
     activeNodes,
     setNodeStatus,
     applyDemoPreset,
+    applyAndRunPreset,
     analyzeVisionOnly,
     analyzeVoiceOnly,
     runDispatch,

@@ -57,8 +57,8 @@ export function TopNav({
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-[var(--volti-border)] bg-[var(--volti-surface)]/95 backdrop-blur-sm">
-        <div className="mx-auto flex min-h-[60px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:gap-8 lg:px-8">
+      <header className="no-print fixed top-0 left-0 right-0 z-30 border-b border-[var(--volti-border)] bg-[var(--volti-surface)]/95 backdrop-blur-sm">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:h-[60px] sm:gap-4 sm:px-6 lg:gap-8 lg:px-8">
           {/* Zone 1: Single-element wordmark */}
           <a
             href="/"
@@ -66,7 +66,7 @@ export function TopNav({
               e.preventDefault();
               onSelectWorkspace('dispatch');
             }}
-            className="inline-flex min-h-[44px] items-center font-display text-xl font-extrabold tracking-tight text-[var(--volti-ink)] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center font-display text-lg font-extrabold tracking-tight text-[var(--volti-ink)] whitespace-nowrap shrink-0 sm:text-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
           >
             VOLTI
           </a>
@@ -112,12 +112,12 @@ export function TopNav({
           </nav>
 
           {/* Zone 3: Run Full Demo CTA + Language + Theme */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               disabled={demoActive}
               onClick={onStartDemo}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[var(--volti-emerald)] px-3 py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 transition-opacity hover:opacity-95 disabled:opacity-65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg bg-[var(--volti-emerald-fill)] px-2.5 py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 transition-opacity hover:opacity-95 disabled:opacity-65 sm:px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
             >
               <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">
@@ -131,7 +131,7 @@ export function TopNav({
               onClick={cycleLanguage}
               aria-label={`${t.langLabel}: ${langLabelText}`}
               title={`${t.langLabel}: ${langLabelText}`}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-2.5 py-2 text-xs font-bold text-[var(--volti-ink)] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[var(--volti-emerald)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-2 py-2 text-xs font-bold text-[var(--volti-ink)] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[var(--volti-emerald)] sm:px-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
             >
               <Globe className="h-4 w-4 text-[var(--volti-emerald)] shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">{langLabelText}</span>
@@ -142,12 +142,12 @@ export function TopNav({
               onClick={cycleThemeMode}
               aria-label={`${t.themeLabel}: ${themeLabelText}`}
               title={`${t.themeLabel}: ${themeLabelText}`}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-2.5 py-2 text-xs font-bold text-[var(--volti-ink)] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[var(--volti-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-2 py-2 text-xs font-bold text-[var(--volti-ink)] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[var(--volti-ink)] sm:px-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
             >
               {themeMode === 'obsidian' ? (
                 <Moon className="h-4 w-4 text-[var(--volti-emerald)] shrink-0" aria-hidden="true" />
               ) : themeMode === 'sunlight' ? (
-                <Sun className="h-4 w-4 text-amber-500 shrink-0" aria-hidden="true" />
+                <Sun className="h-4 w-4 text-[var(--volti-amber)] shrink-0" aria-hidden="true" />
               ) : (
                 <Monitor className="h-4 w-4 text-[var(--volti-ink)] shrink-0" aria-hidden="true" />
               )}
@@ -165,7 +165,7 @@ export function TopNav({
         <button
           type="button"
           onClick={() => onSelectWorkspace('dispatch')}
-          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap ${
+          className={`flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)] ${
             activeWorkspace === 'dispatch'
               ? 'text-[var(--volti-emerald)]'
               : 'text-[var(--volti-ink-muted)]'
@@ -178,7 +178,7 @@ export function TopNav({
         <button
           type="button"
           onClick={() => onSelectWorkspace('socket')}
-          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap ${
+          className={`flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)] ${
             activeWorkspace === 'socket'
               ? 'text-[var(--volti-emerald)]'
               : 'text-[var(--volti-ink-muted)]'
@@ -191,7 +191,7 @@ export function TopNav({
         <button
           type="button"
           onClick={() => onSelectWorkspace('hosts')}
-          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap ${
+          className={`flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)] ${
             activeWorkspace === 'hosts'
               ? 'text-[var(--volti-emerald)]'
               : 'text-[var(--volti-ink-muted)]'
@@ -205,7 +205,7 @@ export function TopNav({
           type="button"
           onClick={onToggleMissionControl}
           aria-expanded={missionControlOpen}
-          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap ${
+          className={`flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)] ${
             missionControlOpen
               ? 'text-[var(--volti-emerald)]'
               : 'text-[var(--volti-ink-muted)]'
@@ -218,7 +218,7 @@ export function TopNav({
         <button
           type="button"
           onClick={() => onSelectWorkspace('judge-proof')}
-          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap ${
+          className={`flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)] ${
             activeWorkspace === 'judge-proof'
               ? 'text-[var(--volti-emerald)]'
               : 'text-[var(--volti-ink-muted)]'

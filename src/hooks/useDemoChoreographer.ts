@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  COMMERCIAL_EV_TARIFF_PKR,
+  NEPRA_NET_BILLING_PKR,
+} from '../../lib/config';
 import type {
   AgentExecutionLog,
   DiscoFeeder,
@@ -33,7 +37,7 @@ export const DEMO_BEATS: DemoBeatDescriptor[] = [
     timeWindow: '0:30 – 1:00',
     workspace: 'dispatch',
     narration:
-      'Rider sees savings vs Rs 54/kWh peak grid, host premium above NEPRA Rs 8.13/kWh, spatial micro-grid radar, and bilingual Urdu audio brief.',
+      `Rider sees savings vs Rs ${COMMERCIAL_EV_TARIFF_PKR}/kWh public EV retail, host premium above NEPRA Rs ${NEPRA_NET_BILLING_PKR}/kWh, spatial micro-grid radar, and bilingual Urdu audio brief.`,
   },
   {
     index: 2,
@@ -57,7 +61,7 @@ export const DEMO_BEATS: DemoBeatDescriptor[] = [
     timeWindow: '2:00 – 2:30',
     workspace: 'hosts',
     narration:
-      'Switching to backup Hybrid Host Portal: live incoming reservation appears, NEPRA Rs 8.13/kWh vs Volti spread renders, and cumulative extra earnings tick up.',
+      `Switching to backup Hybrid Host Portal: live incoming reservation appears, NEPRA Rs ${NEPRA_NET_BILLING_PKR}/kWh vs Volti spread renders, and cumulative extra earnings tick up.`,
   },
   {
     index: 5,
@@ -102,6 +106,8 @@ export function useDemoChoreographer(params: {
   const [dynamicNarration, setDynamicNarration] = useState<string>(
     DEMO_BEATS[0].narration,
   );
+  const [beatFailureNote, setBeatFailureNote] = useState<string | null>(null);
+  const [audioPlaySignal, setAudioPlaySignal] = useState(0);
 
   // Completely isolated hook instances so manual mode state is NEVER touched
   const demoDispatch = useVoltiDispatch(onLogsAppended, language);
@@ -115,6 +121,9 @@ export function useDemoChoreographer(params: {
 
   const executedBeatRef = useRef<number>(-1);
   const activeGridSessionRef = useRef<EscrowSession | null>(null);
+  const pinTimerRef = useRef<number | null>(null);
+  const allLogsRef = useRef<AgentExecutionLog[]>(allLogs);
+  allLogsRef.current = allLogs;
 
   const currentBeatIndex = Math.min(
     DEMO_BEATS.length - 1,
@@ -123,34 +132,87 @@ export function useDemoChoreographer(params: {
   const currentBeat = DEMO_BEATS[currentBeatIndex];
   const remainingSeconds = Math.max(0, TOTAL_DEMO_SECONDS - elapsedSeconds);
 
+  const clearPendingTimers = useCallback(() => {
+    if (pinTimerRef.current !== null) {
+      window.clearTimeout(pinTimerRef.current);
+      pinTimerRef.current = null;
+    }
+  }, []);
+
   const runBeatActions = useCallback(
     async (beatIndex: number) => {
       if (executedBeatRef.current >= beatIndex) return;
       executedBeatRef.current = beatIndex;
+      clearPendingTimers();
 
       if (beatIndex === 0) {
         onWorkspaceChange('dispatch');
         onMissionControlOpen(true);
-        setDynamicNarration(DEMO_BEATS[0].narration);
-        demoDispatch.applyDemoPreset('standard_arbitrage');
-        void demoDispatch.runDispatch().then(() => {
-          setDynamicNarration(
-            'Agent 2 ruled out grid-tied hosts facing an imminent MEPCO-F14 outage and selected Hybrid Solar Bay #1.',
-          );
-        });
+        setBeatFailureNote(null);
+        setDynamicNarration(
+          'Dispatching Preset 1 through Orchestrator -> Agent 1 (Vision/Urdu) -> Agent 2 (Arbitrage)...',
+        );
+        try {
+          const outcome = await demoDispatch.applyAndRunPreset('standard_arbitrage');
+          const arbLog = [...outcome.logs]
+            .reverse()
+            .find((l) => l.tool_called === 'calculate_net_arbitrage_score');
+          const latestReasoning =
+            arbLog?.reasoning_summary ??
+            outcome.logs[outcome.logs.length - 1]?.reasoning_summary;
+          if (latestReasoning) {
+            setDynamicNarration(latestReasoning);
+          }
+          if (!outcome.success) {
+            setBeatFailureNote(
+              `Beat 1 error: ${outcome.error ?? 'dispatch did not complete'} — advancing on schedule.`,
+            );
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Preset dispatch failed';
+          setBeatFailureNote(`Beat 1 error: ${msg} — advancing on schedule.`);
+        }
         return;
       }
 
       if (beatIndex === 1) {
         onWorkspaceChange('dispatch');
-        setDynamicNarration(DEMO_BEATS[1].narration);
+        onMissionControlOpen(true);
+        setBeatFailureNote(null);
+        setAudioPlaySignal((n) => n + 1);
+
+        const startMs = demoStartedAtIso ? Date.parse(demoStartedAtIso) : 0;
+        const recentLogs = allLogsRef.current.filter(
+          (l) => Date.parse(l.created_at) >= startMs - 2000,
+        );
+        const briefLog = [...recentLogs]
+          .reverse()
+          .find((l) => l.tool_called === 'generate_urdu_voice_brief');
+        const arbLog = [...recentLogs]
+          .reverse()
+          .find((l) => l.tool_called === 'calculate_net_arbitrage_score');
+
+        if (briefLog?.reasoning_summary) {
+          setDynamicNarration(briefLog.reasoning_summary);
+        } else if (arbLog?.reasoning_summary) {
+          setDynamicNarration(arbLog.reasoning_summary);
+        } else {
+          setDynamicNarration(DEMO_BEATS[1].narration);
+        }
+
+        if (!demoDispatch.arbitrageResult || !demoDispatch.urduBrief) {
+          setBeatFailureNote(
+            'Beat 2 note: Urdu voice brief or recommendation missing from Beat 1 — moving on.',
+          );
+        }
         return;
       }
 
       if (beatIndex === 2) {
         onWorkspaceChange('socket');
+        setBeatFailureNote(null);
         setDynamicNarration(
-          'Locking Rs 79.20 escrow on Bosan Road Al-Noor Solar Mart (MEPCO-F14 grid-tied) and issuing 4-digit Smart Socket PIN...',
+          'Locking escrow on Bosan Road Al-Noor Solar Mart (MEPCO-F14) and issuing 4-digit Smart Socket PIN...',
         );
         try {
           const locked = await demoSocket.lockEscrowSession({
@@ -164,22 +226,43 @@ export function useDemoChoreographer(params: {
           setDemoSessionIds((prev) =>
             prev.includes(locked.session.id) ? prev : [...prev, locked.session.id],
           );
+
+          const lockLog = [...allLogsRef.current]
+            .reverse()
+            .find(
+              (l) =>
+                l.session_id === locked.session.id &&
+                (l.tool_called === 'issue_smart_socket_pin' ||
+                  l.tool_called === 'lock_escrow_session'),
+            );
           setDynamicNarration(
-            `Smart Socket PIN ${locked.session.unlock_pin} issued. Verifying PIN & energizing relay...`,
+            lockLog?.reasoning_summary ??
+              `PIN ${locked.session.unlock_pin} issued for ${locked.host.host_name}. Verifying PIN...`,
           );
-          window.setTimeout(async () => {
-            const verified = await demoSocket.verifyPinAndActivate(
-              locked.session.unlock_pin,
-              locked.session,
-            );
-            if (verified?.session) {
-              activeGridSessionRef.current = verified.session;
+
+          pinTimerRef.current = window.setTimeout(async () => {
+            pinTimerRef.current = null;
+            try {
+              const verified = await demoSocket.verifyPinAndActivate(
+                locked.session.unlock_pin,
+                locked.session,
+              );
+              if (verified?.session) {
+                activeGridSessionRef.current = verified.session;
+              }
+              setDynamicNarration(
+                verified?.message ??
+                  `PIN ${locked.session.unlock_pin} verified — live 230V AC telemetry and escrow split metering.`,
+              );
+            } catch (verifyErr) {
+              const vMsg =
+                verifyErr instanceof Error ? verifyErr.message : 'PIN verify failed';
+              setBeatFailureNote(`Beat 3 verify error: ${vMsg} — moving on.`);
             }
-            setDynamicNarration(
-              `PIN ${locked.session.unlock_pin} verified — 230V AC telemetry and 85/15 escrow split are live.`,
-            );
           }, 1200);
-        } catch {
+        } catch (lockErr) {
+          const msg = lockErr instanceof Error ? lockErr.message : 'Escrow lock failed';
+          setBeatFailureNote(`Beat 3 error: ${msg} — moving on.`);
           setDynamicNarration(DEMO_BEATS[2].narration);
         }
         return;
@@ -188,56 +271,114 @@ export function useDemoChoreographer(params: {
       if (beatIndex === 3) {
         onWorkspaceChange('socket');
         onMissionControlOpen(true);
-        setDynamicNarration(
-          'Chaos Simulator triggered: MEPCO-F14 load-shedding hit mid-charge! Agent 3 is computing prorated settlement and rerouting...',
-        );
+        setBeatFailureNote(null);
         const sess = demoSocket.session ?? activeGridSessionRef.current;
-        if (sess && sess.status === 'active') {
-          const out = await demoSocket.simulateFeederOutage(sess);
-          if (out?.new_session) {
-            setDemoSessionIds((prev) =>
-              prev.includes(out.new_session!.id)
-                ? prev
-                : [...prev, out.new_session!.id],
+        if (!sess || sess.status !== 'active') {
+          setBeatFailureNote(
+            'Beat 4 note: no active Smart Socket session available to trip — moving on.',
+          );
+          setDynamicNarration(DEMO_BEATS[3].narration);
+          return;
+        }
+        setDynamicNarration(
+          'Chaos Simulator triggered: setting feeder to outage via POST /api/chaos-trip; awaiting 3s GET /api/watchdog recovery...',
+        );
+        try {
+          const trippedFeeder = await demoSocket.simulateFeederOutage(sess);
+          if (!trippedFeeder) {
+            setBeatFailureNote(
+              'Beat 4 error: Chaos feeder trip returned an error — moving on.',
             );
-            setPreferredDemoHostId(out.backup_host?.id ?? '11111111-1111-4111-8111-111111111102');
-            setDynamicNarration(
-              `Autonomous reroute complete! Settled Rs ${out.prorated_delivered_pkr.toFixed(2)}, refunded Rs ${out.refunded_pkr.toFixed(2)}, and issued Backup PIN ${out.new_session.unlock_pin} at ${out.backup_host?.host_name}.`,
-            );
+            return;
           }
+          setDynamicNarration(
+            `Feeder ${trippedFeeder.feeder_code} tripped to outage — 3s GET /api/watchdog scan will evaluate Agent 3 autonomous reroute.`,
+          );
+        } catch (chaosErr) {
+          const msg =
+            chaosErr instanceof Error ? chaosErr.message : 'Chaos trip failed';
+          setBeatFailureNote(`Beat 4 error: ${msg} — moving on.`);
         }
         return;
       }
 
       if (beatIndex === 4) {
+        setBeatFailureNote(null);
         const targetHostId =
           preferredDemoHostId ??
           demoSocket.host?.id ??
           '11111111-1111-4111-8111-111111111102';
         setPreferredDemoHostId(targetHostId);
         onWorkspaceChange('hosts');
-        setDynamicNarration(DEMO_BEATS[4].narration);
+
+        const startMs = demoStartedAtIso ? Date.parse(demoStartedAtIso) : 0;
+        const rerouteLog = [...allLogsRef.current]
+          .reverse()
+          .find(
+            (l) =>
+              Date.parse(l.created_at) >= startMs - 2000 &&
+              l.tool_called === 'trigger_autonomous_reroute',
+          );
+        setDynamicNarration(rerouteLog?.reasoning_summary ?? DEMO_BEATS[4].narration);
         return;
       }
 
       if (beatIndex === 5) {
+        setBeatFailureNote(null);
         onWorkspaceChange('hosts');
-        setDynamicNarration(DEMO_BEATS[5].narration);
+        setDynamicNarration(
+          'Your roof powers their ride. Full 4-agent run summarized from live logs and escrow sessions.',
+        );
       }
     },
     [
+      clearPendingTimers,
       demoDispatch,
       demoSocket,
+      demoStartedAtIso,
       onMissionControlOpen,
       onWorkspaceChange,
       preferredDemoHostId,
     ],
   );
 
+  // Sync Beat 3 caption and demo session IDs as soon as the 3s watchdog triggers Agent 3 recovery
+  useEffect(() => {
+    if (!isActive || currentBeatIndex !== 3) return;
+    const outcome = demoSocket.rerouteResult;
+    if (!outcome) return;
+
+    if (outcome.new_session) {
+      setDemoSessionIds((prev) =>
+        prev.includes(outcome.new_session!.id)
+          ? prev
+          : [...prev, outcome.new_session!.id],
+      );
+      setPreferredDemoHostId(
+        outcome.backup_host?.id ?? '11111111-1111-4111-8111-111111111102',
+      );
+    }
+
+    const startMs = demoStartedAtIso ? Date.parse(demoStartedAtIso) : 0;
+    const rerouteLog = [...allLogs]
+      .reverse()
+      .find(
+        (l) =>
+          Date.parse(l.created_at) >= startMs - 2000 &&
+          (l.tool_called === 'trigger_autonomous_reroute' ||
+            l.tool_called === 'watchdog_scan'),
+      );
+
+    setDynamicNarration(rerouteLog?.reasoning_summary ?? outcome.message);
+  }, [allLogs, currentBeatIndex, demoSocket.rerouteResult, demoStartedAtIso, isActive]);
+
   const startDemo = useCallback(() => {
+    clearPendingTimers();
     executedBeatRef.current = -1;
     activeGridSessionRef.current = null;
     demoSocket.resetSession();
+    setBeatFailureNote(null);
+    setAudioPlaySignal(0);
     setDemoStartedAtIso(new Date().toISOString());
     setDemoSessionIds([]);
     setPreferredDemoHostId('11111111-1111-4111-8111-111111111102');
@@ -245,25 +386,28 @@ export function useDemoChoreographer(params: {
     setIsPaused(false);
     setIsActive(true);
     void runBeatActions(0);
-  }, [demoSocket, runBeatActions]);
+  }, [clearPendingTimers, demoSocket, runBeatActions]);
 
   const exitDemo = useCallback(() => {
+    clearPendingTimers();
     setIsActive(false);
     setIsPaused(false);
+    setBeatFailureNote(null);
     executedBeatRef.current = -1;
     demoSocket.resetSession();
-  }, [demoSocket]);
+  }, [clearPendingTimers, demoSocket]);
 
   const togglePause = useCallback(() => {
     setIsPaused((prev) => !prev);
   }, []);
 
   const skipAhead = useCallback(() => {
+    clearPendingTimers();
     const nextBeat = Math.min(DEMO_BEATS.length - 1, currentBeatIndex + 1);
     const nextElapsed = nextBeat * BEAT_DURATION_SECONDS;
     setElapsedSeconds(nextElapsed);
     void runBeatActions(nextBeat);
-  }, [currentBeatIndex, runBeatActions]);
+  }, [clearPendingTimers, currentBeatIndex, runBeatActions]);
 
   useEffect(() => {
     if (!isActive || isPaused) return;
@@ -286,27 +430,38 @@ export function useDemoChoreographer(params: {
 
   const closingSummaryMetrics = useMemo(() => {
     const startMs = demoStartedAtIso ? Date.parse(demoStartedAtIso) : 0;
-    const demoLogs = allLogs.filter((l) => Date.parse(l.created_at) >= startMs - 2000);
+    const demoLogs = startMs
+      ? allLogs.filter((l) => Date.parse(l.created_at) >= startMs - 2000)
+      : allLogs;
     const demoSessionSet = new Set(demoSessionIds);
     const relevantSessions = allSessions.filter((s) => demoSessionSet.has(s.id));
 
     const totalKwh = relevantSessions.reduce((acc, s) => {
-      const kwh = s.delivered_kwh > 0 ? s.delivered_kwh : s.allocated_kwh;
+      const kwh =
+        demoSocket.session?.id === s.id && s.status === 'active'
+          ? Math.max(s.delivered_kwh, demoSocket.deliveredKwh)
+          : s.delivered_kwh;
       return acc + kwh;
     }, 0);
+
     const totalPkr = relevantSessions.reduce((acc, s) => {
       return acc + s.escrow_total_pkr;
     }, 0);
 
     return {
-      totalKwhDelivered: Number(
-        (totalKwh || (demoSocket.deliveredKwh + 0.42)).toFixed(2),
-      ),
-      totalPkrMoved: Number((totalPkr || 140.4).toFixed(2)),
-      realToolCallsCount: demoLogs.length || allLogs.length,
-      sessionsCount: relevantSessions.length || demoSessionIds.length,
+      totalKwhDelivered: Number(totalKwh.toFixed(2)),
+      totalPkrMoved: Number(totalPkr.toFixed(2)),
+      realToolCallsCount: demoLogs.length,
+      sessionsCount: relevantSessions.length,
     };
-  }, [allLogs, allSessions, demoSessionIds, demoSocket.deliveredKwh, demoStartedAtIso]);
+  }, [
+    allLogs,
+    allSessions,
+    demoSessionIds,
+    demoSocket.deliveredKwh,
+    demoSocket.session?.id,
+    demoStartedAtIso,
+  ]);
 
   return {
     isActive,
@@ -318,6 +473,8 @@ export function useDemoChoreographer(params: {
     currentBeatIndex,
     totalBeats: DEMO_BEATS.length,
     narration: dynamicNarration,
+    beatFailureNote,
+    audioPlaySignal,
     isClosingSummaryBeat: isActive && currentBeatIndex === DEMO_BEATS.length - 1,
     closingSummaryMetrics,
     preferredDemoHostId,

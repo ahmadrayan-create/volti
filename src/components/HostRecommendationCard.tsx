@@ -35,6 +35,7 @@ interface HostRecommendationCardProps {
   logs: AgentExecutionLog[];
   riderZone?: string | null;
   riderRangeKm?: number | null;
+  autoPlayAudioSignal?: number;
 }
 
 export function HostRecommendationCard({
@@ -50,6 +51,7 @@ export function HostRecommendationCard({
   logs,
   riderZone,
   riderRangeKm,
+  autoPlayAudioSignal = 0,
 }: HostRecommendationCardProps) {
   const { t, language } = useVoltiPreferences();
   const [showAlternatives, setShowAlternatives] = useState(true);
@@ -149,6 +151,12 @@ export function HostRecommendationCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urduBrief]);
 
+  useEffect(() => {
+    if (!urduBrief || autoPlayAudioSignal <= 0) return;
+    playUrduBriefAudio(urduBrief);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPlayAudioSignal]);
+
   if (!winner) {
     return (
       <section
@@ -226,7 +234,11 @@ export function HostRecommendationCard({
             <span className="font-mono-tabular font-semibold text-[var(--volti-ink)]">
               {winner.feeder_code}
             </span>{' '}
-            ({winner.feeder_status}) · {winner.solar_surplus_kw.toFixed(1)} kW surplus
+            ({winner.feeder_status}) ·{' '}
+            <span className="font-mono-tabular">
+              {winner.solar_surplus_kw.toFixed(1)} kW
+            </span>{' '}
+            surplus
           </p>
         </div>
 
@@ -234,7 +246,7 @@ export function HostRecommendationCard({
           type="button"
           disabled={isLockingEscrow}
           onClick={() => onConfirmAndLockEscrow(winner.host_id)}
-          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald)] px-5 py-3 text-sm font-bold text-white whitespace-nowrap shrink-0 transition-opacity hover:opacity-95 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
+          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--volti-emerald-fill)] px-5 py-3 text-sm font-bold text-white whitespace-nowrap shrink-0 transition-opacity hover:opacity-95 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--volti-emerald)]"
         >
           {isLockingEscrow ? (
             <>
@@ -308,7 +320,7 @@ export function HostRecommendationCard({
               <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{t.audioTranscriptLabel}</span>
             </p>
-            <p className="text-sm font-medium leading-relaxed text-[var(--volti-ink)]">
+            <p className="font-urdu text-sm font-medium leading-relaxed text-[var(--volti-ink)]">
               {urduBrief.urdu_text}
             </p>
             <p className="text-xs text-[var(--volti-ink-muted)]">
@@ -348,7 +360,8 @@ export function HostRecommendationCard({
             )}
             <span>
               {showAlternatives ? t.hideAlternatives : t.compareAlternatives} (
-              {runnerUps.length} eligible · {arbitrageResult.excluded_hosts.length}{' '}
+              <span className="font-mono-tabular">{runnerUps.length}</span> eligible ·{' '}
+              <span className="font-mono-tabular">{arbitrageResult.excluded_hosts.length}</span>{' '}
               excluded)
             </span>
           </button>
@@ -384,7 +397,7 @@ export function HostRecommendationCard({
                         <button
                           type="button"
                           onClick={() => setChosenHostId(h.host_id)}
-                          className="min-h-[36px] rounded-lg border border-[var(--volti-border-strong)] px-3 py-1 text-xs font-semibold text-[var(--volti-ink)] hover:border-[var(--volti-emerald)]"
+                          className="min-h-[44px] rounded-lg border border-[var(--volti-border-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--volti-ink)] hover:border-[var(--volti-emerald)]"
                         >
                           {t.switchHostBtn}
                         </button>

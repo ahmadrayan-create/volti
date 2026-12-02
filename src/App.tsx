@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Database } from 'lucide-react';
+import { COMMERCIAL_EV_TARIFF_PKR } from '../lib/config';
 import {
   getMockSolarHostsWithFeeders,
   SEED_DISCO_FEEDERS,
@@ -37,7 +38,9 @@ export default function App() {
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>(
     getInitialWorkspaceFromLocation,
   );
-  const [missionControlOpen, setMissionControlOpen] = useState<boolean>(true);
+  const [missionControlOpen, setMissionControlOpen] = useState<boolean>(
+    () => getInitialWorkspaceFromLocation() !== 'hosts',
+  );
 
   const [hosts, setHosts] = useState<SolarHostWithFeeder[]>(() =>
     getMockSolarHostsWithFeeders(),
@@ -47,17 +50,22 @@ export default function App() {
     () => SEED_ESCROW_SESSIONS,
   );
   const [logs, setLogs] = useState<AgentExecutionLog[]>([]);
+  const [healthSessionsCount, setHealthSessionsCount] = useState<number | null>(null);
   const [storageMode, setStorageMode] = useState<
     'supabase' | 'in_memory_fallback' | 'loading'
   >('loading');
   const [geminiMode, setGeminiMode] = useState<'live' | 'fallback' | 'loading'>(
     'loading',
   );
-  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
+  const [supabaseError, setSupabaseError] = useState<string | null>(null);
+  const [geminiError, setGeminiError] = useState<string | null>(null);
   const [retryCounter, setRetryCounter] = useState(0);
 
   const navigateWorkspace = useCallback((ws: WorkspaceId) => {
     setActiveWorkspace(ws);
+    if (ws === 'hosts') {
+      setMissionControlOpen(false);
+    }
     if (typeof window !== 'undefined') {
       const targetPath = ws === 'judge-proof' ? '/judge-proof' : '/';
       if (window.location.pathname !== targetPath) {
@@ -219,9 +227,13 @@ export default function App() {
         const [hData, hostsData, feedersData, sessionsData, logsData] =
           await Promise.all([
             parseJsonIfOk<{
-              mode?: 'supabase' | 'in_memory_fallback';
+              supabase?: 'live' | 'fallback';
               gemini?: 'live' | 'fallback';
-              fallback_reason?: string | null;
+              supabase_error?: string;
+              gemini_error?: string;
+              tables?: {
+                escrow_sessions?: number;
+              };
             }>(healthRes),
             parseJsonIfOk<{
               mode?: 'supabase' | 'in_memory_fallback';
@@ -234,29 +246,40 @@ export default function App() {
 
         if (cancelled) return;
 
-        if (hData?.mode) setStorageMode(hData.mode);
-        if (hData?.gemini) setGeminiMode(hData.gemini);
-        if (hData?.fallback_reason) setFallbackNotice(hData.fallback_reason);
+        if (typeof hData?.tables?.escrow_sessions === 'number') {
+          setHealthSessionsCount(hData.tables.escrow_sessions);
+        }
+
+        if (hData?.supabase) {
+          setStorageMode(
+            hData.supabase === 'live' ? 'supabase' : 'in_memory_fallback',
+          );
+          setSupabaseError(hData.supabase_error ?? null);
+        } else if (hostsData?.mode) {
+          setStorageMode(hostsData.mode);
+        } else {
+          setStorageMode('in_memory_fallback');
+        }
+
+        if (hData?.gemini) {
+          setGeminiMode(hData.gemini);
+          setGeminiError(hData.gemini_error ?? null);
+        } else {
+          setGeminiMode('fallback');
+        }
 
         if (hostsData?.hosts) setHosts(hostsData.hosts);
-        if (hostsData?.mode) setStorageMode(hostsData.mode);
+        if (hostsData?.mode === 'in_memory_fallback') {
+          setStorageMode('in_memory_fallback');
+        }
 
         if (feedersData?.feeders) setFeeders(feedersData.feeders);
         if (sessionsData?.sessions) setSessions(sessionsData.sessions);
         if (logsData?.logs) setLogs(logsData.logs);
-
-        if (!hData?.mode && !hostsData?.mode) {
-          setStorageMode('in_memory_fallback');
-          setGeminiMode('fallback');
-          setFallbackNotice(
-            'Backend API unavailable — running on seeded local fallback data.',
-          );
-        }
       } catch {
         if (!cancelled) {
           setStorageMode('in_memory_fallback');
           setGeminiMode('fallback');
-          setFallbackNotice('API unreachable on initial load — using local fallback.');
         }
       }
     }
@@ -267,11 +290,43 @@ export default function App() {
     };
   }, [retryCounter]);
 
-  const showFallbackBanner =
-    storageMode === 'in_memory_fallback' || geminiMode === 'fallback';
+  const isStorageFallback = storageMode === 'in_memory_fallback';
+  const isGeminiFallback = geminiMode === 'fallback';
+  const showFallbackBanner = isStorageFallback || isGeminiFallback;
+
+  const fallbackDepsLabel = [
+    isGeminiFallback ? 'Gemini: fallback' : null,
+    isStorageFallback ? 'Supabase: fallback' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const fallbackDetailText = isStorageFallback
+    ? 'Local demo data · not shared between visitors'
+    : geminiError || supabaseError || null;
+
+  const heroMetrics = useMemo(() => {
+    const hostsOnline = hosts.filter((h) => h.is_available).length;
+    const feedersInOutage = feeders.filter(
+      (f) => f.current_status === 'scheduled_outage',
+    ).length;
+    const sessionsThisRun = Math.max(sessions.length, healthSessionsCount ?? 0);
+    const rsSavedForRiders = sessions.reduce((acc, s) => {
+      if (s.status === 'refunded') return acc;
+      const kwh = s.delivered_kwh > 0 ? s.delivered_kwh : s.allocated_kwh;
+      const savedPerKwh = Math.max(0, COMMERCIAL_EV_TARIFF_PKR - s.rate_pkr);
+      return acc + savedPerKwh * kwh;
+    }, 0);
+    return {
+      hostsOnline,
+      feedersInOutage,
+      sessionsThisRun,
+      rsSavedForRiders,
+    };
+  }, [feeders, healthSessionsCount, hosts, sessions]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--volti-bg)] text-[var(--volti-ink)] transition-colors duration-150">
+    <div className="flex min-h-screen flex-col bg-[var(--volti-bg)] pt-14 text-[var(--volti-ink)] transition-colors duration-150 sm:pt-[60px]">
       <TopNav
         activeWorkspace={activeWorkspace}
         onSelectWorkspace={(ws) => {
@@ -295,6 +350,7 @@ export default function App() {
           remainingSeconds={demo.remainingSeconds}
           isPaused={demo.isPaused}
           narration={demo.narration}
+          beatFailureNote={demo.beatFailureNote}
           onTogglePause={demo.togglePause}
           onSkipAhead={demo.skipAhead}
           onExit={demo.exitDemo}
@@ -303,18 +359,17 @@ export default function App() {
 
       {showFallbackBanner && (
         <div className="no-print border-b border-[var(--volti-amber)]/30 bg-[var(--volti-amber)]/10">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5 text-xs text-[var(--volti-ink)] sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-1.5 text-xs text-[var(--volti-ink)] sm:px-6 lg:px-8">
             <span className="inline-flex items-center gap-1.5 font-semibold">
               <Database className="h-3.5 w-3.5 text-[var(--volti-amber)]" aria-hidden="true" />
               Running on local fallback
               <span className="font-mono-tabular text-[11px] font-normal text-[var(--volti-ink-muted)]">
-                (Gemini: {geminiMode === 'loading' ? 'checking' : geminiMode} · Storage:{' '}
-                {storageMode === 'supabase' ? 'live' : 'fallback'})
+                ({fallbackDepsLabel})
               </span>
             </span>
-            {fallbackNotice && (
-              <span className="hidden truncate text-[var(--volti-ink-muted)] sm:inline">
-                {fallbackNotice}
+            {fallbackDetailText && (
+              <span className="truncate text-[var(--volti-ink-muted)]">
+                {fallbackDetailText}
               </span>
             )}
           </div>
@@ -343,11 +398,15 @@ export default function App() {
               dispatch={activeDispatch}
               isLockingEscrow={activeSocket.isBusy}
               onConfirmAndLockEscrow={handleConfirmAndLockEscrow}
-              onLaunchScenario3={() => void handleLaunchDemoSession('grid_tied')}
+              heroMetrics={heroMetrics}
+              isConnecting={storageMode === 'loading'}
+              demoActive={demo.isActive}
+              onRunDemo={demo.startDemo}
               hosts={hosts}
               feeders={feeders}
               sessions={sessions}
               logs={logs}
+              autoPlayAudioSignal={demo.audioPlaySignal}
             />
           </WorkspaceErrorBoundary>
         )}

@@ -18,7 +18,7 @@ export function JsonPayloadToggle({
         type="button"
         onClick={() => setOpen((p) => !p)}
         aria-expanded={open}
-        className="inline-flex min-h-[32px] items-center gap-1 rounded border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--volti-ink-muted)] hover:text-[var(--volti-ink)]"
+        className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1.5 rounded border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-2.5 py-1 text-[11px] font-semibold text-[var(--volti-ink-muted)] hover:text-[var(--volti-ink)]"
       >
         <Code2 className="h-3 w-3" aria-hidden="true" />
         <span>{open ? `Hide ${label}` : `View ${label}`}</span>

@@ -64,6 +64,9 @@ export function useSmartSocketSession(params: {
   const tickRef = useRef(0);
   const deliveredRef = useRef(0);
   const completingRef = useRef(false);
+  const watchdogInFlightRef = useRef(false);
+  const sessionRef = useRef<EscrowSession | null>(null);
+  sessionRef.current = session;
 
   const invokeAgent3 = useCallback(
     async <T,>(
@@ -222,58 +225,129 @@ export function useSmartSocketSession(params: {
     [invokeAgent3, onSessionsRefresh],
   );
 
+  const pollWatchdog = useCallback(async () => {
+    if (watchdogInFlightRef.current) return null;
+    const current = sessionRef.current;
+    if (!current || current.status !== 'active') return null;
+
+    watchdogInFlightRef.current = true;
+    try {
+      const res = await fetch('/api/watchdog');
+      const data = (await res.json()) as {
+        ok?: boolean;
+        checked_at?: string;
+        checked_count?: number;
+        rerouted_count?: number;
+        declined_count?: number;
+        outcomes?: FeederOutageResult[];
+        logs?: AgentExecutionLog[];
+        feeders?: DiscoFeeder[];
+      };
+
+      if (data.logs && data.logs.length > 0) {
+        onLogsAppended(data.logs);
+      }
+
+      if (data.feeders) {
+        for (const f of data.feeders) {
+          if (f.feeder_code === feeder?.feeder_code || f.feeder_code === host?.feeder_code) {
+            setFeeder(f);
+          }
+          onFeederUpdated(f);
+        }
+      }
+
+      const matchingOutcome = (data.outcomes ?? []).find(
+        (o) => o.old_session?.id === current.id,
+      );
+
+      if (matchingOutcome) {
+        if (matchingOutcome.feeder) {
+          setFeeder(matchingOutcome.feeder);
+          onFeederUpdated(matchingOutcome.feeder);
+        }
+        setRerouteResult(matchingOutcome);
+        onNodeStatusChange('agent_3_escrow_guardian', {
+          status: 'done',
+          rawPayload: matchingOutcome,
+        });
+        onSessionsRefresh?.();
+
+        if (
+          matchingOutcome.outcome === 'rerouted' &&
+          matchingOutcome.new_session &&
+          matchingOutcome.backup_host
+        ) {
+          setSession(matchingOutcome.new_session);
+          setHost(matchingOutcome.backup_host);
+          setFeeder(matchingOutcome.backup_feeder ?? null);
+          setDeliveredKwh(0);
+          deliveredRef.current = 0;
+          if (typeof matchingOutcome.safe_max_amps === 'number') {
+            setSafeMaxAmps(matchingOutcome.safe_max_amps);
+          }
+          if (typeof matchingOutcome.thermal_derated === 'boolean') {
+            setThermalDerated(matchingOutcome.thermal_derated);
+          }
+          if (matchingOutcome.urdu_brief) {
+            setUrduBrief(matchingOutcome.urdu_brief);
+          }
+        } else if (matchingOutcome.outcome === 'refunded_no_backup') {
+          setSession(matchingOutcome.old_session);
+        }
+        return matchingOutcome;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      watchdogInFlightRef.current = false;
+    }
+  }, [
+    feeder?.feeder_code,
+    host?.feeder_code,
+    onFeederUpdated,
+    onLogsAppended,
+    onNodeStatusChange,
+    onSessionsRefresh,
+  ]);
+
+  // Chaos Simulator ONLY trips the DISCO feeder to 'outage' via POST /api/chaos-trip.
+  // It never calls Agent 3 directly — the 3s GET /api/watchdog poller handles detection and recovery.
   const simulateFeederOutage = useCallback(
     async (explicitSession?: EscrowSession) => {
       const target = explicitSession ?? session;
       if (!target || target.status !== 'active') return null;
+      const targetFeederCode = feeder?.feeder_code ?? host?.feeder_code ?? 'MEPCO-F14';
       setIsBusy(true);
       setErrorMessage(null);
 
       try {
-        const res = await invokeAgent3<FeederOutageResult>(
-          'feeder_outage',
-          {
-            session_id: target.id,
-            delivered_kwh: deliveredRef.current,
-            language,
-          },
-          target.id,
-        );
-
-        if (res.feeder) {
-          setFeeder(res.feeder);
-          onFeederUpdated(res.feeder);
+        const res = await fetch('/api/chaos-trip', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ feeder_code: targetFeederCode }),
+        });
+        const body = (await res.json()) as {
+          ok?: boolean;
+          feeder?: DiscoFeeder;
+          error?: string;
+        };
+        if (!res.ok || !body.ok || !body.feeder) {
+          throw new Error(body.error || 'Chaos trip failed');
         }
-        setRerouteResult(res);
-        onSessionsRefresh?.();
 
-        if (res.outcome === 'rerouted' && res.new_session && res.backup_host) {
-          setSession(res.new_session);
-          setHost(res.backup_host);
-          setFeeder(res.backup_feeder ?? null);
-          setDeliveredKwh(0);
-          deliveredRef.current = 0;
-          if (typeof res.safe_max_amps === 'number') {
-            setSafeMaxAmps(res.safe_max_amps);
-          }
-          if (typeof res.thermal_derated === 'boolean') {
-            setThermalDerated(res.thermal_derated);
-          }
-          if (res.urdu_brief) {
-            setUrduBrief(res.urdu_brief);
-          }
-        } else if (res.outcome === 'refunded_no_backup') {
-          setSession(res.old_session);
-        }
-        return res;
+        setFeeder(body.feeder);
+        onFeederUpdated(body.feeder);
+        return body.feeder;
       } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : 'Chaos simulation failed');
+        setErrorMessage(err instanceof Error ? err.message : 'Chaos trip failed');
         return null;
       } finally {
         setIsBusy(false);
       }
     },
-    [invokeAgent3, language, onFeederUpdated, onSessionsRefresh, session],
+    [feeder?.feeder_code, host?.feeder_code, onFeederUpdated, session],
   );
 
   const simulateHostFault = useCallback(async () => {
@@ -338,6 +412,20 @@ export function useSmartSocketSession(params: {
     };
   }, [completeSession, feeder?.current_status, isBusy, safeMaxAmps, session]);
 
+  useEffect(() => {
+    if (!session || session.status !== 'active') {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      void pollWatchdog();
+    }, 3000);
+
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [pollWatchdog, session]);
+
   const resetSession = useCallback(() => {
     setSession(null);
     setHost(null);
@@ -374,6 +462,7 @@ export function useSmartSocketSession(params: {
     verifyPinAndActivate,
     simulateFeederOutage,
     simulateHostFault,
+    pollWatchdog,
     resetSession,
   };
 }

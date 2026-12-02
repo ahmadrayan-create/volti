@@ -9,6 +9,7 @@ interface DemoChoreographyBarProps {
   remainingSeconds: number;
   isPaused: boolean;
   narration: string;
+  beatFailureNote?: string | null;
   onTogglePause: () => void;
   onSkipAhead: () => void;
   onExit: () => void;
@@ -28,6 +29,7 @@ export function DemoChoreographyBar({
   remainingSeconds,
   isPaused,
   narration,
+  beatFailureNote,
   onTogglePause,
   onSkipAhead,
   onExit,
@@ -54,6 +56,15 @@ export function DemoChoreographyBar({
           <p className="text-xs font-medium leading-snug text-[var(--volti-ink)]">
             {narration}
           </p>
+
+          {beatFailureNote && (
+            <p
+              role="status"
+              className="rounded-md border border-[var(--volti-amber)]/50 bg-[var(--volti-amber)]/10 px-2.5 py-1 text-[11px] font-semibold text-[var(--volti-amber)]"
+            >
+              Beat note: {beatFailureNote}
+            </p>
+          )}
 
           <div className="flex gap-1.5 pt-0.5" aria-hidden="true">
             {Array.from({ length: totalBeats }).map((_, idx) => (

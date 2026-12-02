@@ -11,6 +11,7 @@ import {
   Upload,
   XCircle,
 } from 'lucide-react';
+import { AGENT_MODEL } from '../../lib/config/models';
 import {
   SEED_DISCO_FEEDERS,
   SEED_ESCROW_SESSIONS,
@@ -18,7 +19,7 @@ import {
   SEED_SOLAR_HOSTS,
 } from '../../lib/mockData';
 
-type AuditStatus = 'pass' | 'warn' | 'fail';
+type AuditStatus = 'pass' | 'pending' | 'fail' | 'fallback';
 
 interface AuditResponse {
   audited_at: string;
@@ -33,6 +34,8 @@ interface AuditResponse {
     };
     escrow_math_reconciles: {
       status: AuditStatus;
+      reconciled_count?: number;
+      total_settled_count?: number;
       summary: string;
       detail: Record<string, unknown> | null;
     };
@@ -45,6 +48,12 @@ interface AuditResponse {
       status: AuditStatus;
       tables: Record<string, { reachable: boolean; count: number }>;
       storage_mode: string;
+    };
+    real_gemini_call_logged?: {
+      status: AuditStatus;
+      real_gemini_calls_count: number;
+      latest_latency_ms: number | null;
+      models_used: string[];
     };
     bilingual_tts_and_transcript: {
       status: AuditStatus;
@@ -59,33 +68,36 @@ interface AuditResponse {
       latency_ms: number | null;
       error: string | null;
     };
-    real_gemini_call_logged?: {
-      status: AuditStatus;
-      real_gemini_calls_count: number;
-      latest_latency_ms: number | null;
-      models_used: string[];
-    };
   };
 }
 
 interface SubmissionChecklistState {
   githubUrl: string;
-  cloudRunUrl: string;
   creditScreenshotName: string;
   creditScreenshotDataUrl: string;
   creditUsageNotes: string;
 }
 
-const SUBMISSION_STORAGE_KEY = 'volti_judge_proof_submission_v1';
+type GithubCheckState =
+  | { state: 'idle' }
+  | { state: 'checking' }
+  | { state: 'valid'; detail: string }
+  | { state: 'invalid'; detail: string };
+
+const PROJECT_DISPLAY_NAME = 'VOLTI Your roof powers their ride';
+const SUBMISSION_STORAGE_KEY = 'volti_judge_proof_submission_v2';
+const EXACT_CREDIT_USAGE_DEFAULT =
+  'Gemini API (agent reasoning, speech-to-text, Urdu voice) billed to the Google Cloud project linked to our redeemed credits. Hosting on Vercel. Database on Supabase.';
+
+const ENV_DEPLOYED_URL =
+  import.meta.env.VITE_DEPLOYED_URL ||
+  (typeof window !== 'undefined' ? window.location.origin : 'https://voltiev.vercel.app');
 
 const DEFAULT_SUBMISSION: SubmissionChecklistState = {
   githubUrl: '',
-  cloudRunUrl:
-    typeof window !== 'undefined' ? window.location.origin : '',
   creditScreenshotName: '',
   creditScreenshotDataUrl: '',
-  creditUsageNotes:
-    'Google Cloud Run container hosting + Gemini API (@google/genai) multimodal vision, Urdu audio transcription, and TTS dispatch.',
+  creditUsageNotes: EXACT_CREDIT_USAGE_DEFAULT,
 };
 
 function StatusBadge({ status }: { status: AuditStatus }) {
@@ -97,11 +109,19 @@ function StatusBadge({ status }: { status: AuditStatus }) {
       </span>
     );
   }
-  if (status === 'warn') {
+  if (status === 'fallback') {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--volti-amber)]/60 px-2 py-0.5 text-xs font-bold text-[var(--volti-amber)]">
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>FALLBACK (not counted)</span>
+      </span>
+    );
+  }
+  if (status === 'pending') {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--volti-amber)]">
         <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>PENDING / WARN</span>
+        <span>PENDING</span>
       </span>
     );
   }
@@ -113,17 +133,8 @@ function StatusBadge({ status }: { status: AuditStatus }) {
   );
 }
 
-function buildFallbackAudit(): AuditResponse {
-  const targetSession = SEED_ESCROW_SESSIONS[1] ?? SEED_ESCROW_SESSIONS[0];
-  const hostPayout = targetSession
-    ? Number(
-        (targetSession.escrow_total_pkr - targetSession.platform_fee_pkr).toFixed(2),
-      )
-    : 0;
-  const sum = targetSession
-    ? Number((hostPayout + targetSession.platform_fee_pkr).toFixed(2))
-    : 0;
-
+function buildPendingOrFallbackAudit(mode: 'pending' | 'fallback'): AuditResponse {
+  const status: AuditStatus = mode;
   return {
     audited_at: new Date().toISOString(),
     storage_mode: 'in_memory_fallback',
@@ -131,7 +142,7 @@ function buildFallbackAudit(): AuditResponse {
     fallback_active: true,
     checks: {
       all_4_agents_logged: {
-        status: 'warn',
+        status,
         logged_agents: [],
         counts: {
           agent_0_orchestrator: 0,
@@ -141,59 +152,63 @@ function buildFallbackAudit(): AuditResponse {
         },
       },
       escrow_math_reconciles: {
-        status: targetSession ? 'pass' : 'warn',
-        summary: targetSession
-          ? `Completed session ${targetSession.id.slice(0, 8)}…: Host Rs ${hostPayout.toFixed(2)} + Fee Rs ${targetSession.platform_fee_pkr.toFixed(2)} = Rs ${sum.toFixed(2)} vs Escrow Rs ${targetSession.escrow_total_pkr.toFixed(2)}`
-          : 'No completed or rerouted escrow session found yet.',
-        detail: targetSession
-          ? {
-              session_id: targetSession.id,
-              status: targetSession.status,
-              escrow_total_pkr: targetSession.escrow_total_pkr,
-              host_payout_pkr: hostPayout,
-              platform_fee_pkr: targetSession.platform_fee_pkr,
-              refunded_pkr: 0,
-              diff_pkr: Math.abs(sum - targetSession.escrow_total_pkr),
-            }
-          : null,
+        status,
+        reconciled_count: 0,
+        total_settled_count: 0,
+        summary:
+          mode === 'pending'
+            ? 'Checking live server escrow sessions...'
+            : 'Server audit unreachable — cannot verify reconciliation.',
+        detail: null,
       },
       autonomous_reroute_occurred: {
-        status: 'warn',
+        status,
         rerouted_sessions_count: 0,
         reroute_tool_calls_count: 0,
       },
       supabase_tables_reachable: {
-        status: 'pass',
+        status,
         tables: {
-          solar_hosts: { reachable: true, count: SEED_SOLAR_HOSTS.length },
-          disco_feeders: { reachable: true, count: SEED_DISCO_FEEDERS.length },
-          rider_requests: { reachable: true, count: SEED_RIDER_REQUESTS.length },
-          escrow_sessions: { reachable: true, count: SEED_ESCROW_SESSIONS.length },
-          agent_execution_logs: { reachable: true, count: 0 },
+          solar_hosts: { reachable: false, count: SEED_SOLAR_HOSTS.length },
+          disco_feeders: { reachable: false, count: SEED_DISCO_FEEDERS.length },
+          rider_requests: { reachable: false, count: SEED_RIDER_REQUESTS.length },
+          escrow_sessions: { reachable: false, count: SEED_ESCROW_SESSIONS.length },
+          agent_execution_logs: { reachable: false, count: 0 },
         },
         storage_mode: 'in_memory_fallback',
       },
+      real_gemini_call_logged: {
+        status,
+        real_gemini_calls_count: 0,
+        latest_latency_ms: null,
+        models_used: [],
+      },
       bilingual_tts_and_transcript: {
-        status: 'warn',
+        status,
         transcript_present: false,
         audio_present: false,
         sample_transcript: null,
         brief_logs_count: 0,
       },
       gemini_api_reachable: {
-        status: 'warn',
-        model: 'gemini-3-flash-preview',
+        status,
+        model: AGENT_MODEL,
         latency_ms: null,
-        error: 'Awaiting live server audit probe.',
-      },
-      real_gemini_call_logged: {
-        status: 'warn',
-        real_gemini_calls_count: 0,
-        latest_latency_ms: null,
-        models_used: [],
+        error:
+          mode === 'pending'
+            ? 'Probing Gemini API from server...'
+            : 'Live server audit unavailable.',
       },
     },
   };
+}
+
+function formatStatusLabel(status: AuditStatus | undefined): string {
+  if (status === 'pass') return 'PASS';
+  if (status === 'fallback') return 'FALLBACK (not counted)';
+  if (status === 'pending') return 'PENDING';
+  if (status === 'fail') return 'FAIL';
+  return 'PENDING';
 }
 
 export function JudgeProofDashboard({
@@ -201,18 +216,24 @@ export function JudgeProofDashboard({
 }: {
   onRunFullDemo: () => void;
 }) {
-  const [audit, setAudit] = useState<AuditResponse | null>(() =>
-    buildFallbackAudit(),
+  const [audit, setAudit] = useState<AuditResponse>(() =>
+    buildPendingOrFallbackAudit('pending'),
   );
   const [isLoading, setIsLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
+  const [githubCheck, setGithubCheck] = useState<GithubCheckState>({ state: 'idle' });
 
   const [submission, setSubmission] = useState<SubmissionChecklistState>(() => {
     try {
       const raw = window.localStorage.getItem(SUBMISSION_STORAGE_KEY);
       if (raw) {
-        return { ...DEFAULT_SUBMISSION, ...(JSON.parse(raw) as Partial<SubmissionChecklistState>) };
+        const parsed = JSON.parse(raw) as Partial<SubmissionChecklistState>;
+        return {
+          ...DEFAULT_SUBMISSION,
+          ...parsed,
+          creditUsageNotes: parsed.creditUsageNotes || EXACT_CREDIT_USAGE_DEFAULT,
+        };
       }
     } catch {
       // ignore storage errors
@@ -238,7 +259,7 @@ export function JudgeProofDashboard({
       const res = await fetch('/api/judge-proof/audit');
       const contentType = res.headers.get('content-type') || '';
       if (!res.ok || !contentType.includes('application/json')) {
-        throw new Error('Live server audit unavailable — displaying seeded fallback audit.');
+        throw new Error('Live server audit unavailable — fallback mode (not counted).');
       }
       const data = (await res.json()) as AuditResponse & { error?: string };
       if (!data.checks) {
@@ -246,7 +267,7 @@ export function JudgeProofDashboard({
       }
       setAudit(data);
     } catch (err) {
-      setAudit((prev) => prev ?? buildFallbackAudit());
+      setAudit(buildPendingOrFallbackAudit('fallback'));
       setAuditError(
         err instanceof Error ? err.message : 'Unable to reach /api/judge-proof/audit',
       );
@@ -258,6 +279,52 @@ export function JudgeProofDashboard({
   useEffect(() => {
     void runLiveAudit();
   }, [runLiveAudit]);
+
+  const handleCheckGithubLink = async () => {
+    const raw = submission.githubUrl.trim();
+    const match = raw.match(
+      /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/,
+    );
+    if (!match) {
+      setGithubCheck({
+        state: 'invalid',
+        detail: 'Enter a valid https://github.com/<owner>/<repo> URL.',
+      });
+      return;
+    }
+
+    const [, owner, repo] = match;
+    setGithubCheck({ state: 'checking' });
+    try {
+      const res = await fetch(`https://api.github.com/repos/${owner}/${repo}`);
+      if (res.ok) {
+        const meta = (await res.json()) as {
+          full_name?: string;
+          default_branch?: string;
+          private?: boolean;
+        };
+        setGithubCheck({
+          state: 'valid',
+          detail: `Verified ${meta.full_name ?? `${owner}/${repo}`} (${meta.default_branch ?? 'main'})`,
+        });
+      } else if (res.status === 404) {
+        setGithubCheck({
+          state: 'invalid',
+          detail: `Repository ${owner}/${repo} not found or private (HTTP 404).`,
+        });
+      } else {
+        setGithubCheck({
+          state: 'invalid',
+          detail: `GitHub API returned HTTP ${res.status}.`,
+        });
+      }
+    } catch {
+      setGithubCheck({
+        state: 'invalid',
+        detail: 'Could not reach api.github.com to verify link.',
+      });
+    }
+  };
 
   const handleScreenshotUpload = (file: File) => {
     const reader = new FileReader();
@@ -271,34 +338,65 @@ export function JudgeProofDashboard({
     reader.readAsDataURL(file);
   };
 
+  const isSupaLive = audit.storage_mode === 'supabase';
+  const isGeminiLive = audit.gemini_mode === 'live';
+
+  // Enforce strict FALLBACK (not counted) display whenever dependencies are offline
+  const check1Status: AuditStatus = !isSupaLive
+    ? 'fallback'
+    : audit.checks.all_4_agents_logged.status;
+  const check2Status: AuditStatus = !isSupaLive
+    ? 'fallback'
+    : audit.checks.escrow_math_reconciles.status;
+  const check3Status: AuditStatus = !isSupaLive
+    ? 'fallback'
+    : audit.checks.autonomous_reroute_occurred.status;
+  const check4Status: AuditStatus = !isSupaLive
+    ? 'fallback'
+    : audit.checks.supabase_tables_reachable.status;
+  const check5Status: AuditStatus =
+    !isSupaLive || !isGeminiLive
+      ? 'fallback'
+      : audit.checks.real_gemini_call_logged?.status ?? 'pending';
+  const check6Status: AuditStatus = !isSupaLive
+    ? 'fallback'
+    : audit.checks.bilingual_tts_and_transcript.status;
+  const check7Status: AuditStatus = !isGeminiLive
+    ? 'fallback'
+    : audit.checks.gemini_api_reachable?.status ?? 'pending';
+
   const buildMarkdownSummary = () => {
-    const checks = audit?.checks;
+    const checks = audit.checks;
+    const githubLinkNote =
+      githubCheck.state === 'valid'
+        ? ` (${githubCheck.detail})`
+        : githubCheck.state === 'invalid'
+          ? ` (${githubCheck.detail})`
+          : '';
     return [
-      '# VOLTI — DevFest Pakistan 2026 Buildathon Judge Proof Summary',
+      `# ${PROJECT_DISPLAY_NAME} — Judge Proof Summary`,
       '',
-      `- **Project**: VOLTI ("Your roof powers their ride")`,
-      `- **Builder**: Ahmad Rayan Qasim, Air University Multan Campus`,
-      `- **Audited At**: ${audit?.audited_at ?? new Date().toISOString()}`,
-      `- **Storage Mode**: ${audit?.storage_mode ?? 'unknown'}${audit?.fallback_active ? ' (local fallback active)' : ''}`,
-      `- **GitHub Repo**: ${submission.githubUrl || '(not filled)'}`,
-      `- **Deployed Cloud Run URL**: ${submission.cloudRunUrl || '(not filled)'}`,
-      `- **Google Cloud Credit Screenshot**: ${submission.creditScreenshotName || '(not uploaded)'}`,
-      `- **Credit Usage Description**: ${submission.creditUsageNotes || '(not filled)'}`,
+      `- **Project Name**: ${PROJECT_DISPLAY_NAME}`,
+      `- **Audited At**: ${audit.audited_at}`,
+      `- **Storage Mode**: ${audit.storage_mode}${audit.fallback_active ? ' (fallback active)' : ''}`,
+      `- **Gemini Mode**: ${audit.gemini_mode ?? 'fallback'}`,
+      `- **GitHub Repository URL**: ${submission.githubUrl || '(not filled)'}${githubLinkNote}`,
+      `- **Deployed Link**: ${ENV_DEPLOYED_URL}`,
+      `- **Credit Redemption Screenshot**: ${submission.creditScreenshotName || '(not uploaded)'}`,
+      `- **Credit Usage**: ${submission.creditUsageNotes}`,
       '',
-      '## Live Runtime Self-Audit Results',
-      `1. **All 4 Agents Executed**: [${checks?.all_4_agents_logged.status.toUpperCase() ?? 'UNKNOWN'}] Logged: ${checks?.all_4_agents_logged.logged_agents.join(', ') || 'none'}`,
-      `2. **Escrow Math Reconciliation**: [${checks?.escrow_math_reconciles.status.toUpperCase() ?? 'UNKNOWN'}] ${checks?.escrow_math_reconciles.summary ?? '—'}`,
-      `3. **Autonomous Reroute Occurred**: [${checks?.autonomous_reroute_occurred.status.toUpperCase() ?? 'UNKNOWN'}] Rerouted sessions: ${checks?.autonomous_reroute_occurred.rerouted_sessions_count ?? 0}, tool calls: ${checks?.autonomous_reroute_occurred.reroute_tool_calls_count ?? 0}`,
-      `4. **5 Core Tables Reachable**: [${checks?.supabase_tables_reachable.status.toUpperCase() ?? 'UNKNOWN'}] ${
-        checks
-          ? Object.entries(checks.supabase_tables_reachable.tables)
-              .map(([k, v]) => `${k}=${v.count}`)
-              .join(', ')
-          : '—'
-      }`,
-      `5. **Bilingual TTS + Transcript**: [${checks?.bilingual_tts_and_transcript.status.toUpperCase() ?? 'UNKNOWN'}] transcript=${checks?.bilingual_tts_and_transcript.transcript_present ? 'yes' : 'no'}, audio=${checks?.bilingual_tts_and_transcript.audio_present ? 'yes' : 'no'}`,
-      `6. **Gemini API Reachable from Production**: [${checks?.gemini_api_reachable?.status.toUpperCase() ?? 'UNKNOWN'}] model=${checks?.gemini_api_reachable?.model ?? 'gemini-3-flash-preview'}, latency_ms=${checks?.gemini_api_reachable?.latency_ms ?? 'null'}`,
-      `7. **Real Gemini Call Logged in agent_execution_logs**: [${checks?.real_gemini_call_logged?.status.toUpperCase() ?? 'UNKNOWN'}] count=${checks?.real_gemini_call_logged?.real_gemini_calls_count ?? 0}, latest_latency_ms=${checks?.real_gemini_call_logged?.latest_latency_ms ?? 'null'}`,
+      '## 7 Live System Checks',
+      `1. **All 4 Agents Logged ≥ 1**: [${formatStatusLabel(check1Status)}] Logged: ${checks.all_4_agents_logged.logged_agents.join(', ') || 'none'}`,
+      `2. **Escrow Reconciles (All Completed/Rerouted)**: [${formatStatusLabel(check2Status)}] ${checks.escrow_math_reconciles.summary}`,
+      `3. **Autonomous Reroute Session Exists**: [${formatStatusLabel(check3Status)}] Rerouted sessions: ${checks.autonomous_reroute_occurred.rerouted_sessions_count}, tool calls: ${checks.autonomous_reroute_occurred.reroute_tool_calls_count}`,
+      `4. **All 5 Tables Reachable**: [${formatStatusLabel(check4Status)}] ${Object.entries(
+        checks.supabase_tables_reachable.tables,
+      )
+        .map(([k, v]) => `${k}=${v.count}(${v.reachable ? 'ok' : 'fallback'})`)
+        .join(', ')}`,
+      `5. **Real Gemini Call Logged (non-null latency_ms)**: [${formatStatusLabel(check5Status)}] count=${checks.real_gemini_call_logged?.real_gemini_calls_count ?? 0}, latest_latency_ms=${checks.real_gemini_call_logged?.latest_latency_ms ?? 'null'}`,
+      `6. **Bilingual Voice (Latest Brief Transcript Stored)**: [${formatStatusLabel(check6Status)}] transcript=${checks.bilingual_tts_and_transcript.transcript_present ? 'yes' : 'no'}, audio=${checks.bilingual_tts_and_transcript.audio_present ? 'yes' : 'no'}`,
+      `7. **Gemini Reachable from Deployed Server**: [${formatStatusLabel(check7Status)}] model=${checks.gemini_api_reachable?.model ?? AGENT_MODEL}, latency_ms=${checks.gemini_api_reachable?.latency_ms ?? 'null'}`,
       '',
     ].join('\n');
   };
@@ -335,7 +433,7 @@ export function JudgeProofDashboard({
             Judge Proof & Submission Self-Audit
           </h1>
           <p className="mt-1 text-xs text-[var(--volti-ink-muted)]">
-            Every check below queries real server-side tables and agent logs — never static indicators.
+            Real server-verified checks only — any fallback dependency renders as FALLBACK (not counted).
           </p>
         </div>
 
@@ -353,7 +451,7 @@ export function JudgeProofDashboard({
             type="button"
             disabled={isLoading}
             onClick={() => void runLiveAudit()}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--volti-emerald)] px-4 py-2 text-xs font-bold text-white whitespace-nowrap disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--volti-emerald-fill)] px-4 py-2 text-xs font-bold text-white whitespace-nowrap disabled:opacity-50"
           >
             <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>Re-Run Live Audit</span>
@@ -367,289 +465,316 @@ export function JudgeProofDashboard({
         </div>
       )}
 
-      {isLoading && !audit ? (
-        <div className="space-y-3 animate-pulse">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <div
-              key={i}
-              className="h-20 rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)]"
-            />
-          ))}
-        </div>
-      ) : audit ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left: 5 Runtime Verification Checks */}
-          <div className="space-y-4 lg:col-span-7">
-            <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--volti-border)] pb-3">
-                <h2 className="font-display text-base font-bold text-[var(--volti-ink)]">
-                  7 Live System Checks
-                </h2>
-                <span className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
-                  Audited {new Date(audit.audited_at).toLocaleTimeString()} · {audit.storage_mode} · gemini:{audit.gemini_mode ?? 'fallback'}
-                </span>
-              </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Left: 7 Real Server-Verified Checks */}
+        <div className="space-y-4 lg:col-span-7">
+          <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--volti-border)] pb-3">
+              <h2 className="font-display text-base font-bold text-[var(--volti-ink)]">
+                7 Live System Checks
+              </h2>
+              <span className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
+                Audited {new Date(audit.audited_at).toLocaleTimeString()} ·{' '}
+                {isSupaLive ? 'supabase: live' : 'supabase: fallback'} ·{' '}
+                {isGeminiLive ? 'gemini: live' : 'gemini: fallback'}
+              </span>
+            </div>
 
-              {/* Check 1 */}
-              <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-[var(--volti-ink)]">
-                    1. All 4 Agents Logged ≥ 1 Execution
-                  </p>
-                  <StatusBadge status={audit.checks.all_4_agents_logged.status} />
-                </div>
-                <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
-                  {Object.entries(audit.checks.all_4_agents_logged.counts)
-                    .map(([k, v]) => `${k}: ${v}`)
-                    .join(' · ')}
+            {/* Check 1 */}
+            <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold text-[var(--volti-ink)]">
+                  1. All 4 Agents Logged ≥ 1 Execution
                 </p>
+                <StatusBadge status={check1Status} />
               </div>
+              <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
+                {Object.entries(audit.checks.all_4_agents_logged.counts)
+                  .map(([k, v]) => `${k}: ${v}`)
+                  .join(' · ')}
+              </p>
+            </div>
 
-              {/* Check 2 */}
-              <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-[var(--volti-ink)]">
-                    2. Escrow Math Reconciles (Host + Fee + Refund = Total)
-                  </p>
-                  <StatusBadge status={audit.checks.escrow_math_reconciles.status} />
-                </div>
-                <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
-                  {audit.checks.escrow_math_reconciles.summary}
+            {/* Check 2 */}
+            <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold text-[var(--volti-ink)]">
+                  2. Escrow Reconciles (All Completed & Rerouted Sessions)
                 </p>
+                <StatusBadge status={check2Status} />
               </div>
+              <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
+                {audit.checks.escrow_math_reconciles.summary}
+              </p>
+            </div>
 
-              {/* Check 3 */}
-              <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-[var(--volti-ink)]">
-                    3. Autonomous Reroute Recovery Executed
-                  </p>
-                  <StatusBadge status={audit.checks.autonomous_reroute_occurred.status} />
-                </div>
-                <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
-                  Rerouted sessions: {audit.checks.autonomous_reroute_occurred.rerouted_sessions_count} ·{' '}
-                  trigger_autonomous_reroute() calls: {audit.checks.autonomous_reroute_occurred.reroute_tool_calls_count}
+            {/* Check 3 */}
+            <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold text-[var(--volti-ink)]">
+                  3. At Least One &apos;rerouted&apos; Session Exists
                 </p>
+                <StatusBadge status={check3Status} />
               </div>
+              <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
+                Rerouted sessions: {audit.checks.autonomous_reroute_occurred.rerouted_sessions_count} ·{' '}
+                trigger_autonomous_reroute() calls:{' '}
+                {audit.checks.autonomous_reroute_occurred.reroute_tool_calls_count}
+              </p>
+            </div>
 
-              {/* Check 4 */}
-              <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-[var(--volti-ink)]">
-                    4. All 5 Database Tables Reachable & Populated
-                  </p>
-                  <StatusBadge status={audit.checks.supabase_tables_reachable.status} />
-                </div>
-                <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
-                  {Object.entries(audit.checks.supabase_tables_reachable.tables)
-                    .map(([tbl, info]) => `${tbl}: ${info.count}`)
-                    .join(' · ')}
+            {/* Check 4 */}
+            <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold text-[var(--volti-ink)]">
+                  4. All 5 Tables Reachable (/api/health)
                 </p>
+                <StatusBadge status={check4Status} />
               </div>
+              <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
+                {Object.entries(audit.checks.supabase_tables_reachable.tables)
+                  .map(([tbl, info]) => `${tbl}: ${info.count}`)
+                  .join(' · ')}
+              </p>
+            </div>
 
-              {/* Check 5 */}
-              <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-[var(--volti-ink)]">
-                    5. Bilingual TTS Audio & On-Screen Transcript
-                  </p>
-                  <StatusBadge status={audit.checks.bilingual_tts_and_transcript.status} />
-                </div>
-                <p className="text-xs text-[var(--volti-ink-muted)]">
-                  Transcript: {audit.checks.bilingual_tts_and_transcript.transcript_present ? 'Present' : 'Not logged yet'} ·{' '}
-                  Audio WAV: {audit.checks.bilingual_tts_and_transcript.audio_present ? 'Generated via Gemini TTS' : 'Web Speech / Text fallback'} ·{' '}
-                  Brief logs: {audit.checks.bilingual_tts_and_transcript.brief_logs_count}
+            {/* Check 5 */}
+            <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold text-[var(--volti-ink)]">
+                  5. Real Gemini Call Logged with Non-Null latency_ms
                 </p>
-                {audit.checks.bilingual_tts_and_transcript.sample_transcript && (
-                  <p dir="rtl" className="text-xs font-medium text-[var(--volti-ink)]">
-                    “{audit.checks.bilingual_tts_and_transcript.sample_transcript}”
-                  </p>
-                )}
+                <StatusBadge status={check5Status} />
               </div>
+              <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
+                Real Gemini calls logged:{' '}
+                {audit.checks.real_gemini_call_logged?.real_gemini_calls_count ?? 0} ·{' '}
+                Latest latency:{' '}
+                {audit.checks.real_gemini_call_logged?.latest_latency_ms != null
+                  ? `${audit.checks.real_gemini_call_logged.latest_latency_ms} ms`
+                  : 'none yet'}
+                {audit.checks.real_gemini_call_logged?.models_used?.length
+                  ? ` · Models: ${audit.checks.real_gemini_call_logged.models_used.join(', ')}`
+                  : ''}
+              </p>
+            </div>
 
-              {/* Check 6 */}
-              <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-[var(--volti-ink)]">
-                    6. Gemini API reachable from production
-                  </p>
-                  <StatusBadge
-                    status={audit.checks.gemini_api_reachable?.status ?? 'warn'}
-                  />
-                </div>
-                <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
-                  Model: {audit.checks.gemini_api_reachable?.model ?? 'gemini-3-flash-preview'} ·{' '}
-                  Latency:{' '}
-                  {audit.checks.gemini_api_reachable?.latency_ms != null
-                    ? `${audit.checks.gemini_api_reachable.latency_ms} ms`
-                    : 'n/a'}
-                  {audit.checks.gemini_api_reachable?.error
-                    ? ` · ${audit.checks.gemini_api_reachable.error}`
-                    : ''}
+            {/* Check 6 */}
+            <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold text-[var(--volti-ink)]">
+                  6. Bilingual Voice: Latest Voice Brief Has Transcript Stored
                 </p>
+                <StatusBadge status={check6Status} />
               </div>
+              <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
+                Latest transcript:{' '}
+                {audit.checks.bilingual_tts_and_transcript.transcript_present
+                  ? 'Stored in latest brief log'
+                  : 'Not logged yet'}{' '}
+                · Audio WAV:{' '}
+                {audit.checks.bilingual_tts_and_transcript.audio_present
+                  ? 'Generated via Gemini TTS'
+                  : 'Web Speech / Text fallback'}{' '}
+                · Brief logs: {audit.checks.bilingual_tts_and_transcript.brief_logs_count}
+              </p>
+              {audit.checks.bilingual_tts_and_transcript.sample_transcript && (
+                <p dir="rtl" className="font-urdu text-xs font-medium text-[var(--volti-ink)]">
+                  “{audit.checks.bilingual_tts_and_transcript.sample_transcript}”
+                </p>
+              )}
+            </div>
 
-              {/* Check 7 */}
-              <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-[var(--volti-ink)]">
-                    7. At least one real Gemini call logged in agent_execution_logs with non-null latency_ms
-                  </p>
-                  <StatusBadge
-                    status={audit.checks.real_gemini_call_logged?.status ?? 'warn'}
-                  />
-                </div>
-                <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
-                  Real Gemini calls logged:{' '}
-                  {audit.checks.real_gemini_call_logged?.real_gemini_calls_count ?? 0} ·{' '}
-                  Latest latency:{' '}
-                  {audit.checks.real_gemini_call_logged?.latest_latency_ms != null
-                    ? `${audit.checks.real_gemini_call_logged.latest_latency_ms} ms`
-                    : 'none yet'}
-                  {audit.checks.real_gemini_call_logged?.models_used?.length
-                    ? ` · Models: ${audit.checks.real_gemini_call_logged.models_used.join(', ')}`
-                    : ''}
+            {/* Check 7 */}
+            <div className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-bg)] p-4 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold text-[var(--volti-ink)]">
+                  7. Gemini Reachable from Deployed Server
                 </p>
+                <StatusBadge status={check7Status} />
               </div>
+              <p className="font-mono-tabular text-xs text-[var(--volti-ink-muted)]">
+                Model: {audit.checks.gemini_api_reachable?.model ?? AGENT_MODEL} · Latency:{' '}
+                {audit.checks.gemini_api_reachable?.latency_ms != null
+                  ? `${audit.checks.gemini_api_reachable.latency_ms} ms`
+                  : 'n/a'}
+                {audit.checks.gemini_api_reachable?.error
+                  ? ` · ${audit.checks.gemini_api_reachable.error}`
+                  : ''}
+              </p>
             </div>
           </div>
+        </div>
 
-          {/* Right: Hand-Fillable Submission Package + Export */}
-          <div className="space-y-4 lg:col-span-5">
-            <section
-              aria-label="Pre-submission checklist fields"
-              className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-5 space-y-4"
-            >
-              <h2 className="font-display text-base font-bold text-[var(--volti-ink)]">
-                DevFest Submission Checklist
-              </h2>
+        {/* Right: Submission Panel + Export */}
+        <div className="space-y-4 lg:col-span-5">
+          <section
+            aria-label="Submission package fields"
+            className="rounded-xl border border-[var(--volti-border)] bg-[var(--volti-surface)] p-5 space-y-4"
+          >
+            <h2 className="font-display text-base font-bold text-[var(--volti-ink)]">
+              Submission Panel
+            </h2>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="submission-github-url"
-                  className="block text-xs font-semibold text-[var(--volti-ink-muted)]"
-                >
-                  GitHub Repository URL
-                </label>
+            <div className="space-y-1">
+              <label
+                htmlFor="submission-project-name"
+                className="block text-xs font-semibold text-[var(--volti-ink-muted)]"
+              >
+                Project name
+              </label>
+              <input
+                id="submission-project-name"
+                type="text"
+                readOnly
+                value={PROJECT_DISPLAY_NAME}
+                className="min-h-[44px] w-full rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 text-xs font-bold text-[var(--volti-ink)]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="submission-github-url"
+                className="block text-xs font-semibold text-[var(--volti-ink-muted)]"
+              >
+                GitHub repository URL
+              </label>
+              <div className="flex gap-2">
                 <input
                   id="submission-github-url"
                   type="url"
                   value={submission.githubUrl}
-                  onChange={(e) =>
-                    setSubmission((p) => ({ ...p, githubUrl: e.target.value }))
-                  }
-                  placeholder="https://github.com/username/volti-devfest-2026"
-                  className="min-h-[44px] w-full rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-bg)] px-3 text-xs text-[var(--volti-ink)]"
+                  onChange={(e) => {
+                    setGithubCheck({ state: 'idle' });
+                    setSubmission((p) => ({ ...p, githubUrl: e.target.value }));
+                  }}
+                  placeholder="https://github.com/owner/repo"
+                  className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-bg)] px-3 text-xs text-[var(--volti-ink)]"
                 />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="submission-cloudrun-url"
-                  className="block text-xs font-semibold text-[var(--volti-ink-muted)]"
+                <button
+                  type="button"
+                  disabled={githubCheck.state === 'checking'}
+                  onClick={() => void handleCheckGithubLink()}
+                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-3 text-xs font-bold text-[var(--volti-ink)] hover:border-[var(--volti-emerald)] disabled:opacity-50"
                 >
-                  Deployed Cloud Run URL
-                </label>
+                  {githubCheck.state === 'checking' ? 'Checking...' : 'Check link'}
+                </button>
+              </div>
+              {githubCheck.state === 'valid' && (
+                <p className="text-xs font-semibold text-[var(--volti-emerald)]">
+                  {githubCheck.detail}
+                </p>
+              )}
+              {githubCheck.state === 'invalid' && (
+                <p className="text-xs font-semibold text-[var(--volti-crimson)]">
+                  {githubCheck.detail}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="submission-deployed-url"
+                className="block text-xs font-semibold text-[var(--volti-ink-muted)]"
+              >
+                Deployed link (read-only)
+              </label>
+              <input
+                id="submission-deployed-url"
+                type="url"
+                readOnly
+                value={ENV_DEPLOYED_URL}
+                className="min-h-[44px] w-full rounded-lg border border-[var(--volti-border)] bg-[var(--volti-surface-alt)] px-3 text-xs font-mono-tabular text-[var(--volti-ink)]"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-[var(--volti-ink-muted)]">
+                Credit redemption screenshot
+              </label>
+              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-3.5 py-2 text-xs font-semibold text-[var(--volti-ink)] hover:border-[var(--volti-emerald)]">
+                <Upload className="h-4 w-4 text-[var(--volti-emerald)]" aria-hidden="true" />
+                <span>
+                  {submission.creditScreenshotName || 'Upload Screenshot (PNG/JPG)'}
+                </span>
                 <input
-                  id="submission-cloudrun-url"
-                  type="url"
-                  value={submission.cloudRunUrl}
-                  onChange={(e) =>
-                    setSubmission((p) => ({ ...p, cloudRunUrl: e.target.value }))
-                  }
-                  placeholder="https://volti-xxxxx.a.run.app"
-                  className="min-h-[44px] w-full rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-bg)] px-3 text-xs text-[var(--volti-ink)]"
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleScreenshotUpload(f);
+                  }}
                 />
-              </div>
+              </label>
 
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-[var(--volti-ink-muted)]">
-                  Google Cloud Credit Redemption Screenshot
-                </label>
-                <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-3.5 py-2 text-xs font-semibold text-[var(--volti-ink)] hover:border-[var(--volti-emerald)]">
-                  <Upload className="h-4 w-4 text-[var(--volti-emerald)]" aria-hidden="true" />
-                  <span>
-                    {submission.creditScreenshotName || 'Upload Screenshot (PNG/JPG)'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) handleScreenshotUpload(f);
-                    }}
-                  />
-                </label>
+              {submission.creditScreenshotDataUrl && (
+                <img
+                  src={submission.creditScreenshotDataUrl}
+                  alt="Google Cloud credit redemption proof"
+                  className="h-32 w-full rounded-lg border border-[var(--volti-border)] object-cover"
+                />
+              )}
+            </div>
 
-                {submission.creditScreenshotDataUrl && (
-                  <img
-                    src={submission.creditScreenshotDataUrl}
-                    alt="Google Cloud credit redemption proof"
-                    className="h-32 w-full rounded-lg border border-[var(--volti-border)] object-cover"
-                  />
+            <div className="space-y-1.5">
+              <label
+                htmlFor="submission-credit-notes"
+                className="block text-xs font-semibold text-[var(--volti-ink-muted)]"
+              >
+                Credit usage
+              </label>
+              <textarea
+                id="submission-credit-notes"
+                rows={4}
+                value={submission.creditUsageNotes}
+                onChange={(e) =>
+                  setSubmission((p) => ({ ...p, creditUsageNotes: e.target.value }))
+                }
+                className="w-full rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-bg)] p-3 text-xs text-[var(--volti-ink)]"
+              />
+            </div>
+
+            <div className="no-print flex flex-wrap gap-2 border-t border-[var(--volti-border)] pt-4">
+              <button
+                type="button"
+                onClick={() => void handleCopyMarkdown()}
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--volti-emerald-fill)] px-3.5 py-2 text-xs font-bold text-white whitespace-nowrap"
+              >
+                {copiedMarkdown ? (
+                  <>
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                    <span>Copied submission summary</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                    <span>Export submission summary</span>
+                  </>
                 )}
-              </div>
+              </button>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="submission-credit-notes"
-                  className="block text-xs font-semibold text-[var(--volti-ink-muted)]"
-                >
-                  Credit-Usage Description
-                </label>
-                <textarea
-                  id="submission-credit-notes"
-                  rows={3}
-                  value={submission.creditUsageNotes}
-                  onChange={(e) =>
-                    setSubmission((p) => ({ ...p, creditUsageNotes: e.target.value }))
-                  }
-                  className="w-full rounded-lg border border-[var(--volti-border-strong)] bg-[var(--volti-bg)] p-3 text-xs text-[var(--volti-ink)]"
-                />
-              </div>
+              <button
+                type="button"
+                onClick={handleDownloadMarkdown}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-3.5 py-2 text-xs font-bold text-[var(--volti-ink)] whitespace-nowrap"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>.md</span>
+              </button>
 
-              <div className="no-print flex flex-wrap gap-2 border-t border-[var(--volti-border)] pt-4">
-                <button
-                  type="button"
-                  onClick={() => void handleCopyMarkdown()}
-                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--volti-emerald)] px-3.5 py-2 text-xs font-bold text-white whitespace-nowrap"
-                >
-                  {copiedMarkdown ? (
-                    <>
-                      <Check className="h-4 w-4" aria-hidden="true" />
-                      <span>Copied Markdown</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-4 w-4" aria-hidden="true" />
-                      <span>Export Summary (Copy MD)</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleDownloadMarkdown}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-3.5 py-2 text-xs font-bold text-[var(--volti-ink)] whitespace-nowrap"
-                >
-                  <Download className="h-4 w-4" aria-hidden="true" />
-                  <span>.md</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-3.5 py-2 text-xs font-bold text-[var(--volti-ink)] whitespace-nowrap"
-                >
-                  <Printer className="h-4 w-4" aria-hidden="true" />
-                  <span>Print / PDF</span>
-                </button>
-              </div>
-            </section>
-          </div>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--volti-border-strong)] bg-[var(--volti-surface-alt)] px-3.5 py-2 text-xs font-bold text-[var(--volti-ink)] whitespace-nowrap"
+              >
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                <span>Print / PDF</span>
+              </button>
+            </div>
+          </section>
         </div>
-      ) : null}
+      </div>
     </div>
   );
 }

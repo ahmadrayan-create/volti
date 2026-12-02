@@ -1,4 +1,5 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
+import { AGENT_MODEL } from '../config/models';
 import type { Agent1Input, Agent1Output, AgentDefinition } from './types';
 
 export const parseDashboardVisionDeclaration: FunctionDeclaration = {
@@ -86,7 +87,7 @@ export const agent1VisionVoice: AgentDefinition<Agent1Input, Agent1Output> = {
   name: 'agent_1_vision_voice',
   displayName: 'Vision & Urdu Voice Triage Agent',
   layer: 'Perception Layer',
-  model: 'gemini-3-flash-preview',
+  model: AGENT_MODEL,
   systemPrompt: AGENT_1_SYSTEM_PROMPT,
   tools: [
     {

@@ -1,3 +1,4 @@
+import { THERMAL_DERATING_THRESHOLD_C } from '../config';
 import { getVoltiRepository } from '../supabaseClient';
 import { agent0Orchestrator } from './agent0_orchestrator';
 import { agent1VisionVoice } from './agent1_vision_voice';
@@ -128,7 +129,7 @@ export async function callAgent<K extends AgentName>(
       const payload = input as Agent3Input;
       sessionId = payload.active_session_id ?? crypto.randomUUID();
       stepOrder = 3;
-      const safeMaxAmps = payload.ambient_temp_c >= 42 ? 10 : 15;
+      const safeMaxAmps = payload.ambient_temp_c >= THERMAL_DERATING_THRESHOLD_C ? 10 : 15;
       output = {
         session_id: sessionId,
         status: payload.feeder_outage_event ? 'rerouted' : 'reserved',

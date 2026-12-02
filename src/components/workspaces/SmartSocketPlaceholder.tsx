@@ -110,6 +110,7 @@ export function SmartSocketWorkspace({
           <ChaosSimulatorButton
             canTriggerChaos={canTriggerChaos}
             isBusy={socket.isBusy}
+            feederStatus={socket.feeder?.current_status}
             onTriggerFeederOutage={() => void socket.simulateFeederOutage()}
             onTriggerHostFault={() => void socket.simulateHostFault()}
           />

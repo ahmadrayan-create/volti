@@ -1,3 +1,4 @@
+import { PLATFORM_FEE_RATE, THERMAL_DERATING_THRESHOLD_C } from '../config';
 import {
   GEMINI_REASONING_MODEL,
   GEMINI_TTS_MODEL,
@@ -53,8 +54,16 @@ export interface CompleteSessionResult {
   platform_fee_pkr: number;
 }
 
+export class HostConflictError extends Error {
+  statusCode = 409;
+  constructor(message: string) {
+    super(message);
+    this.name = 'HostConflictError';
+  }
+}
+
 export interface FeederOutageResult {
-  outcome: 'rerouted' | 'hybrid_survived' | 'refunded_no_backup';
+  outcome: 'rerouted' | 'hybrid_survived' | 'refunded_no_backup' | 'already_rerouted';
   old_session: EscrowSession;
   new_session?: EscrowSession;
   backup_host?: SolarHostWithFeeder;
@@ -79,7 +88,7 @@ function generateFourDigitPin(): string {
   return String(Math.floor(1000 + Math.random() * 9000));
 }
 
-// Server-enforced hard thermal cap whenever ambient_temp_c >= 42°C
+// Server-enforced hard thermal cap whenever ambient_temp_c >= THERMAL_DERATING_THRESHOLD_C
 function computeThermalAmpCap(
   host: SolarHostWithFeeder,
   ambientTempC: number,
@@ -91,7 +100,7 @@ function computeThermalAmpCap(
   thermal_reason: string | null;
 } {
   const original = host.max_safe_amps;
-  if (ambientTempC >= 42) {
+  if (ambientTempC >= THERMAL_DERATING_THRESHOLD_C) {
     const cap = batteryChemistry === 'lead_acid' ? 8 : Math.min(original, 10);
     if (cap < original) {
       return {
@@ -215,10 +224,26 @@ export async function runAgent3LockEscrow(payload: {
 }): Promise<{ result: LockEscrowResult; logs: AgentExecutionLog[] }> {
   const t0 = Date.now();
   const repo = getVoltiRepository();
-  const hosts = await repo.listSolarHosts();
-  const host = hosts.find((h) => h.id === payload.host_id) ?? hosts[0];
+  const [hosts, existingSessions] = await Promise.all([
+    repo.listSolarHosts(),
+    repo.listEscrowSessions(),
+  ]);
+  const host = payload.host_id
+    ? hosts.find((h) => h.id === payload.host_id)
+    : hosts[0];
   if (!host) {
     throw new Error('Selected solar host not found');
+  }
+
+  const activeHostConflict = existingSessions.find(
+    (s) =>
+      s.host_id === host.id &&
+      (s.status === 'reserved' || s.status === 'active'),
+  );
+  if (activeHostConflict) {
+    throw new HostConflictError(
+      `Host ${host.host_name} already has an active/reserved escrow session (${activeHostConflict.id}).`,
+    );
   }
 
   // Server-enforced escrow math & thermal cap
@@ -227,7 +252,7 @@ export async function runAgent3LockEscrow(payload: {
     Number((payload.allocated_kwh || 1.85).toFixed(2)),
   );
   const escrowTotal = Number((allocatedKwh * host.price_per_kwh_pkr).toFixed(2));
-  const platformFee = Number((escrowTotal * 0.15).toFixed(2));
+  const platformFee = Number((escrowTotal * PLATFORM_FEE_RATE).toFixed(2));
   const unlockPin = generateFourDigitPin();
 
   const ambientTemp =
@@ -482,6 +507,21 @@ export async function runAgent3FeederOutage(payload: {
     throw new Error('Current host not found');
   }
 
+  // IDEMPOTENCY GUARD: a session already 'rerouted' (or non-active) is never rerouted again.
+  if (oldSession.status !== 'active') {
+    return {
+      result: {
+        outcome: 'already_rerouted',
+        old_session: oldSession,
+        feeder: currentHost.feeder ?? null,
+        prorated_delivered_pkr: 0,
+        refunded_pkr: 0,
+        message: `Session ${oldSession.id} is already '${oldSession.status}' and will not be rerouted again.`,
+      },
+      logs: [],
+    };
+  }
+
   const updatedFeeder = await repo.updateFeederStatus(
     currentHost.feeder_code,
     'scheduled_outage',
@@ -605,7 +645,7 @@ export async function runAgent3FeederOutage(payload: {
   const newEscrowTotal = Number(
     (remainingKwh * backupHost.price_per_kwh_pkr).toFixed(2),
   );
-  const newPlatformFee = Number((newEscrowTotal * 0.15).toFixed(2));
+  const newPlatformFee = Number((newEscrowTotal * PLATFORM_FEE_RATE).toFixed(2));
   const backupPin = generateFourDigitPin();
 
   // SERVER-ENFORCED GUARDRAIL 3: Thermal cap on backup host

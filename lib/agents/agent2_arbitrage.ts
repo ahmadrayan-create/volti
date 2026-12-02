@@ -1,4 +1,6 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
+import { NEPRA_NET_BILLING_PKR } from '../config';
+import { AGENT_MODEL } from '../config/models';
 import type { Agent2Input, Agent2Output, AgentDefinition } from './types';
 
 export const queryNearbySolarHostsDeclaration: FunctionDeclaration = {
@@ -41,7 +43,7 @@ export const checkDiscoFeederScheduleDeclaration: FunctionDeclaration = {
 export const calculateNetArbitrageScoreDeclaration: FunctionDeclaration = {
   name: 'calculate_net_arbitrage_score',
   description:
-    'Computes net arbitrage score combining solar surplus availability, zero-outage immunity, rider savings vs commercial grid tariffs, and host gain vs NEPRA Rs 8.13/kWh buyback.',
+    `Computes net arbitrage score combining solar surplus availability, zero-outage immunity, rider savings vs commercial grid tariffs, and host gain vs NEPRA Rs ${NEPRA_NET_BILLING_PKR}/kWh buyback.`,
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -75,7 +77,7 @@ export const calculateNetArbitrageScoreDeclaration: FunctionDeclaration = {
 export const queryHostLedgerDeclaration: FunctionDeclaration = {
   name: 'query_host_ledger',
   description:
-    'Answers natural-language earnings and settlement questions for a specific solar host in English, Urdu, or Roman-Urdu by computing real totals from escrow_sessions against NEPRA Rs 8.13/kWh buyback.',
+    `Answers natural-language earnings and settlement questions for a specific solar host in English, Urdu, or Roman-Urdu by computing real totals from escrow_sessions against NEPRA Rs ${NEPRA_NET_BILLING_PKR}/kWh buyback.`,
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -118,7 +120,7 @@ export const agent2Arbitrage: AgentDefinition<Agent2Input, Agent2Output> = {
   name: 'agent_2_arbitrage',
   displayName: 'Grid, Solar & Tariff Arbitrage Planner',
   layer: 'Reasoning Layer',
-  model: 'gemini-3-flash-preview',
+  model: AGENT_MODEL,
   systemPrompt: AGENT_2_SYSTEM_PROMPT,
   tools: [
     {

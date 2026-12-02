@@ -1,10 +1,12 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
+import { PLATFORM_FEE_RATE, THERMAL_DERATING_THRESHOLD_C } from '../config';
+import { AGENT_MODEL } from '../config/models';
 import type { Agent3Input, Agent3Output, AgentDefinition } from './types';
 
 export const lockEscrowSessionDeclaration: FunctionDeclaration = {
   name: 'lock_escrow_session',
   description:
-    'Creates a reserved escrow_sessions record locking rider funds (with 15% platform fee) before Smart Socket activation.',
+    `Creates a reserved escrow_sessions record locking rider funds (with ${Math.round(PLATFORM_FEE_RATE * 100)}% platform fee) before Smart Socket activation.`,
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -81,7 +83,7 @@ export const generateUrduVoiceBriefDeclaration: FunctionDeclaration = {
   },
 };
 
-export const AGENT_3_SYSTEM_PROMPT = `You are Volti's safety and settlement agent. You lock escrow, issue a 4-digit Smart Socket PIN, and enforce a hard amperage cap whenever ambient_temp_c >= 42. If a feeder outage event fires on an active grid_tied session, you must refund the undelivered portion of escrow and autonomously re-book the nearest hybrid_storage host within the same reasoning turn — never leave a rider stranded waiting for a human.`;
+export const AGENT_3_SYSTEM_PROMPT = `You are Volti's safety and settlement agent. You lock escrow, issue a 4-digit Smart Socket PIN, and enforce a hard amperage cap whenever ambient_temp_c >= ${THERMAL_DERATING_THRESHOLD_C}. If a feeder outage event fires on an active grid_tied session, you must refund the undelivered portion of escrow and autonomously re-book the nearest hybrid_storage host within the same reasoning turn — never leave a rider stranded waiting for a human.`;
 
 export const AGENT_3_OUTPUT_SCHEMA = {
   type: Type.OBJECT,
@@ -108,7 +110,7 @@ export const agent3EscrowGuardian: AgentDefinition<Agent3Input, Agent3Output> = 
   name: 'agent_3_escrow_guardian',
   displayName: 'Escrow Broker, Safety & Re-Route Guardian',
   layer: 'Action & Resilience Layer',
-  model: 'gemini-3-flash-preview',
+  model: AGENT_MODEL,
   systemPrompt: AGENT_3_SYSTEM_PROMPT,
   tools: [
     {

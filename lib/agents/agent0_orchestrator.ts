@@ -1,4 +1,5 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
+import { AGENT_MODEL } from '../config/models';
 import type { Agent0Input, Agent0Output, AgentDefinition } from './types';
 
 export const routeToAgentDeclaration: FunctionDeclaration = {
@@ -117,7 +118,7 @@ export const agent0Orchestrator: AgentDefinition<Agent0Input, Agent0Output> = {
   name: 'agent_0_orchestrator',
   displayName: 'Mission Control Orchestrator',
   layer: 'Conductor + Judge Transparency Layer',
-  model: 'gemini-3-flash-preview',
+  model: AGENT_MODEL,
   systemPrompt: AGENT_0_SYSTEM_PROMPT,
   tools: [
     {

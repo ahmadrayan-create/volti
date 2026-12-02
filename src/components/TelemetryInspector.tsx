@@ -55,9 +55,9 @@ export function TelemetryInspector({ logs }: TelemetryInspectorProps) {
           <button
             type="button"
             onClick={() => setTab('pipeline')}
-            className={`min-h-[36px] rounded-md px-3 py-1 text-xs font-semibold ${
+            className={`min-h-[44px] rounded-md px-3 py-1.5 text-xs font-semibold ${
               tab === 'pipeline'
-                ? 'bg-[var(--volti-emerald)] text-white'
+                ? 'bg-[var(--volti-emerald-fill)] text-white'
                 : 'text-[var(--volti-ink-muted)] hover:text-[var(--volti-ink)]'
             }`}
           >
@@ -66,9 +66,9 @@ export function TelemetryInspector({ logs }: TelemetryInspectorProps) {
           <button
             type="button"
             onClick={() => setTab('json')}
-            className={`min-h-[36px] rounded-md px-3 py-1 text-xs font-semibold ${
+            className={`min-h-[44px] rounded-md px-3 py-1.5 text-xs font-semibold ${
               tab === 'json'
-                ? 'bg-[var(--volti-emerald)] text-white'
+                ? 'bg-[var(--volti-emerald-fill)] text-white'
                 : 'text-[var(--volti-ink-muted)] hover:text-[var(--volti-ink)]'
             }`}
           >
@@ -91,6 +91,11 @@ export function TelemetryInspector({ logs }: TelemetryInspectorProps) {
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-mono-tabular font-bold text-[var(--volti-emerald)]">
                   {log.agent_name} · {log.tool_called}()
+                  {log.fallback && (
+                    <span className="ml-1.5 rounded border border-[var(--volti-amber)]/40 bg-[var(--volti-amber)]/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--volti-amber)]">
+                      local
+                    </span>
+                  )}
                 </span>
                 <span className="font-mono-tabular text-[11px] text-[var(--volti-ink-muted)]">
                   {log.latency_ms} ms · {new Date(log.created_at).toLocaleTimeString()}

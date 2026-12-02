@@ -8,14 +8,35 @@ import {
   type Schema,
 } from '@google/genai';
 
-export const GEMINI_REASONING_MODEL = 'gemini-3-flash-preview';
-export const GEMINI_TRANSCRIBE_MODEL = 'gemini-3.5-transcribe';
-export const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+import {
+  AGENT_MODEL,
+  TRANSCRIBE_MODEL,
+  TTS_MODEL,
+} from '../config/models';
+
+export const GEMINI_REASONING_MODEL = AGENT_MODEL;
+export const GEMINI_TRANSCRIBE_MODEL = TRANSCRIBE_MODEL;
+export const GEMINI_TTS_MODEL = TTS_MODEL;
 
 const GEMINI_TIMEOUT_MS = 15_000;
+const GEMINI_HEALTH_CACHE_TTL_MS = 60_000;
 
 let cachedClient: GoogleGenAI | null = null;
 let cachedKey: string | null = null;
+
+export interface GeminiHealthStatus {
+  gemini: 'live' | 'fallback';
+  gemini_error?: string;
+  model: string;
+  latency_ms: number | null;
+  checked_at: string;
+}
+
+let cachedHealth: {
+  key: string | null;
+  expiresAt: number;
+  value: GeminiHealthStatus;
+} | null = null;
 
 export function isGeminiConfigured(): boolean {
   const key = process.env.GEMINI_API_KEY?.trim();
@@ -50,6 +71,9 @@ export interface CallGeminiParams {
   responseMimeType?: string;
   responseModalities?: ('TEXT' | 'AUDIO')[];
   speechConfig?: GenerateContentConfig['speechConfig'];
+  maxOutputTokens?: number;
+  timeoutMs?: number;
+  retries?: number;
 }
 
 export interface CallGeminiResult {
@@ -118,7 +142,7 @@ export async function callGemini(params: CallGeminiParams): Promise<CallGeminiRe
     throw new Error('GEMINI_API_KEY is not configured');
   }
 
-  const model = params.model ?? GEMINI_REASONING_MODEL;
+  const model = params.model ?? AGENT_MODEL;
   const startedAt = Date.now();
   let retried = false;
 
@@ -150,8 +174,14 @@ export async function callGemini(params: CallGeminiParams): Promise<CallGeminiRe
   if (params.speechConfig) {
     config.speechConfig = params.speechConfig;
   }
+  if (typeof params.maxOutputTokens === 'number') {
+    config.maxOutputTokens = params.maxOutputTokens;
+  }
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  const maxAttempts = 1 + (params.retries ?? 1);
+  const timeoutMs = params.timeoutMs ?? GEMINI_TIMEOUT_MS;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       const response = await runWithTimeout(
         (abortSignal) =>
@@ -163,7 +193,7 @@ export async function callGemini(params: CallGeminiParams): Promise<CallGeminiRe
               abortSignal,
             },
           }),
-        GEMINI_TIMEOUT_MS,
+        timeoutMs,
       );
 
       return {
@@ -174,7 +204,7 @@ export async function callGemini(params: CallGeminiParams): Promise<CallGeminiRe
         retried,
       };
     } catch (err) {
-      if (attempt === 0 && isTransientError(err)) {
+      if (attempt < maxAttempts - 1 && isTransientError(err)) {
         retried = true;
         await new Promise((r) => setTimeout(r, 250));
         continue;
@@ -186,38 +216,92 @@ export async function callGemini(params: CallGeminiParams): Promise<CallGeminiRe
   throw new Error('Gemini API call exhausted retries');
 }
 
+export async function checkGeminiHealth(forceRefresh = false): Promise<GeminiHealthStatus> {
+  const currentKey = process.env.GEMINI_API_KEY?.trim() ?? null;
+  const now = Date.now();
+
+  if (
+    !forceRefresh &&
+    cachedHealth &&
+    cachedHealth.key === currentKey &&
+    now < cachedHealth.expiresAt
+  ) {
+    return cachedHealth.value;
+  }
+
+  if (!isGeminiConfigured()) {
+    const value: GeminiHealthStatus = {
+      gemini: 'fallback',
+      gemini_error: 'GEMINI_API_KEY is not configured in the server environment.',
+      model: AGENT_MODEL,
+      latency_ms: null,
+      checked_at: new Date().toISOString(),
+    };
+    cachedHealth = {
+      key: currentKey,
+      expiresAt: now + GEMINI_HEALTH_CACHE_TTL_MS,
+      value,
+    };
+    return value;
+  }
+
+  try {
+    const res = await callGemini({
+      model: AGENT_MODEL,
+      userParts: [{ text: '1' }],
+      maxOutputTokens: 1,
+      timeoutMs: 4_000,
+      retries: 0,
+    });
+    const ok = Boolean(res.text || res.response.candidates?.length);
+    const value: GeminiHealthStatus = ok
+      ? {
+          gemini: 'live',
+          model: res.model,
+          latency_ms: res.latency_ms,
+          checked_at: new Date().toISOString(),
+        }
+      : {
+          gemini: 'fallback',
+          gemini_error: 'Gemini one-token health probe returned empty response.',
+          model: res.model,
+          latency_ms: res.latency_ms,
+          checked_at: new Date().toISOString(),
+        };
+    cachedHealth = {
+      key: currentKey,
+      expiresAt: now + GEMINI_HEALTH_CACHE_TTL_MS,
+      value,
+    };
+    return value;
+  } catch (err) {
+    const value: GeminiHealthStatus = {
+      gemini: 'fallback',
+      gemini_error: err instanceof Error ? err.message : 'Gemini probe failed',
+      model: AGENT_MODEL,
+      latency_ms: null,
+      checked_at: new Date().toISOString(),
+    };
+    cachedHealth = {
+      key: currentKey,
+      expiresAt: now + GEMINI_HEALTH_CACHE_TTL_MS,
+      value,
+    };
+    return value;
+  }
+}
+
 export async function probeGeminiReachability(): Promise<{
   reachable: boolean;
   model: string;
   latency_ms: number | null;
   error?: string;
 }> {
-  if (!isGeminiConfigured()) {
-    return {
-      reachable: false,
-      model: GEMINI_REASONING_MODEL,
-      latency_ms: null,
-      error: 'GEMINI_API_KEY is not configured in the server environment.',
-    };
-  }
-
-  try {
-    const res = await callGemini({
-      model: GEMINI_REASONING_MODEL,
-      systemPrompt: 'Reply with only the word OK.',
-      userParts: [{ text: 'Health probe: reply OK.' }],
-    });
-    return {
-      reachable: Boolean(res.text || res.response.candidates?.length),
-      model: res.model,
-      latency_ms: res.latency_ms,
-    };
-  } catch (err) {
-    return {
-      reachable: false,
-      model: GEMINI_REASONING_MODEL,
-      latency_ms: null,
-      error: err instanceof Error ? err.message : 'Gemini probe failed',
-    };
-  }
+  const status = await checkGeminiHealth();
+  return {
+    reachable: status.gemini === 'live',
+    model: status.model,
+    latency_ms: status.latency_ms,
+    ...(status.gemini_error ? { error: status.gemini_error } : {}),
+  };
 }

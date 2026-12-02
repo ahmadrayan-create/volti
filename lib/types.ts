@@ -19,6 +19,7 @@ export interface DiscoFeeder {
   outage_window_end: string | null;
   ambient_temp_c: number;
   updated_at: string;
+  fallback?: boolean;
 }
 
 export interface SolarHost {
@@ -38,6 +39,7 @@ export interface SolarHost {
   is_available: boolean;
   feeder_code: string;
   created_at: string;
+  fallback?: boolean;
 }
 
 export interface SolarHostWithFeeder extends SolarHost {
@@ -56,6 +58,7 @@ export interface RiderRequest {
   raw_urdu_transcript: string;
   vision_notes: string;
   created_at: string;
+  fallback?: boolean;
 }
 
 export interface EscrowSession {
@@ -72,6 +75,7 @@ export interface EscrowSession {
   reroute_reason: string | null;
   created_at: string;
   updated_at: string;
+  fallback?: boolean;
 }
 
 export interface AgentExecutionLog {
@@ -85,4 +89,5 @@ export interface AgentExecutionLog {
   decision_output: Record<string, unknown>;
   latency_ms: number;
   created_at: string;
+  fallback?: boolean;
 }
